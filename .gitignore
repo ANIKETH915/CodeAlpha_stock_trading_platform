@@ -1,0 +1,32 @@
+# Compiled output
+out/
+build/
+target/
+bin/
+*.class
+
+# IDE
+.idea/
+*.iml
+*.iws
+*.ipr
+.classpath
+.project
+.settings/
+.vscode/
+
+# Logs / OS
+*.log
+*.tmp
+*.swp
+*~
+.DS_Store
+Thumbs.db
+
+# Dev-only screenshot helper
+src/tools/
+
+# Do not ignore the release JAR
+*.jar
+!release/
+!release/TradeFlow.jar
