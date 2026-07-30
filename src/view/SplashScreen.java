@@ -1,17 +1,7 @@
 package view;
 
-import javax.swing.JLabel;
-import javax.swing.JPanel;
-import javax.swing.JProgressBar;
-import javax.swing.JWindow;
-import javax.swing.SwingConstants;
-import javax.swing.Timer;
-import java.awt.Color;
-import java.awt.Dimension;
-import java.awt.Font;
-import java.awt.GridBagConstraints;
-import java.awt.GridBagLayout;
-import java.awt.Insets;
+import javax.swing.*;
+import java.awt.*;
 import java.awt.geom.RoundRectangle2D;
 
 /**
@@ -21,9 +11,9 @@ import java.awt.geom.RoundRectangle2D;
  */
 public class SplashScreen extends JWindow {
 
-    private static final Color BG = new Color(25, 118, 210);
-    private static final Color TEXT = Color.WHITE;
-    private static final Color SUBTLE = new Color(187, 222, 251);
+    private static final Color BG = new Color(10, 15, 30);
+    private static final Color TEXT = new Color(241, 245, 249);
+    private static final Color SUBTLE = new Color(148, 163, 184);
 
     private float opacityValue = 0f;
     private final Runnable onFinished;
@@ -46,42 +36,72 @@ public class SplashScreen extends JWindow {
 
         GridBagConstraints gbc = new GridBagConstraints();
         gbc.gridx = 0;
-        gbc.fill = GridBagConstraints.HORIZONTAL;
+        gbc.anchor = GridBagConstraints.CENTER;
+
+        // Custom painted TradeFlow Logo
+        JPanel logoPanel = new JPanel() {
+            @Override
+            protected void paintComponent(Graphics g) {
+                super.paintComponent(g);
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                // Draw logo background
+                g2.setColor(new Color(99, 102, 241));
+                g2.fillRoundRect(0, 0, getWidth(), getHeight(), 12, 12);
+
+                g2.setColor(Color.WHITE);
+                g2.setStroke(new BasicStroke(2.5f));
+                // Trend Line
+                g2.drawLine(10, 26, 18, 18);
+                g2.drawLine(18, 18, 22, 22);
+                g2.drawLine(22, 22, 30, 12);
+                // Arrow
+                g2.drawLine(25, 12, 30, 12);
+                g2.drawLine(30, 17, 30, 12);
+                g2.dispose();
+            }
+        };
+        logoPanel.setPreferredSize(new Dimension(40, 40));
+        logoPanel.setOpaque(false);
 
         JLabel brand = new JLabel("TradeFlow", SwingConstants.CENTER);
-        brand.setFont(new Font("Segoe UI", Font.BOLD, 32));
+        brand.setFont(new Font("Segoe UI", Font.BOLD, 34));
         brand.setForeground(TEXT);
 
         JLabel tagline = new JLabel("Stock Trading Simulator", SwingConstants.CENTER);
-        tagline.setFont(new Font("Segoe UI", Font.PLAIN, 15));
+        tagline.setFont(new Font("Segoe UI", Font.PLAIN, 14));
         tagline.setForeground(SUBTLE);
 
         loadingLabel = new JLabel("Loading", SwingConstants.CENTER);
-        loadingLabel.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        loadingLabel.setFont(new Font("Segoe UI", Font.PLAIN, 11));
         loadingLabel.setForeground(SUBTLE);
 
         progressBar = new JProgressBar(0, 100);
         progressBar.setValue(0);
         progressBar.setStringPainted(false);
-        progressBar.setPreferredSize(new Dimension(220, 8));
-        progressBar.setForeground(Color.WHITE);
-        progressBar.setBackground(new Color(13, 71, 161));
+        progressBar.setPreferredSize(new Dimension(220, 6));
+        progressBar.setForeground(new Color(99, 102, 241));
+        progressBar.setBackground(new Color(30, 41, 59));
         progressBar.setBorderPainted(false);
 
         gbc.gridy = 0;
-        gbc.insets = new Insets(28, 24, 2, 24);
-        root.add(brand, gbc);
+        gbc.insets = new Insets(20, 24, 8, 24);
+        root.add(logoPanel, gbc);
 
         gbc.gridy = 1;
-        gbc.insets = new Insets(2, 24, 28, 24);
-        root.add(tagline, gbc);
+        gbc.insets = new Insets(0, 24, 2, 24);
+        root.add(brand, gbc);
 
         gbc.gridy = 2;
+        gbc.insets = new Insets(0, 24, 24, 24);
+        root.add(tagline, gbc);
+
+        gbc.gridy = 3;
         gbc.insets = new Insets(8, 80, 4, 80);
         root.add(progressBar, gbc);
 
-        gbc.gridy = 3;
-        gbc.insets = new Insets(4, 24, 20, 24);
+        gbc.gridy = 4;
+        gbc.insets = new Insets(4, 24, 16, 24);
         root.add(loadingLabel, gbc);
 
         setContentPane(root);
