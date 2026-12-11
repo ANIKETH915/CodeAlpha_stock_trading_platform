@@ -1,5 +1,7 @@
 package controller;
 
+import model.Stock;
+import model.Transaction;
 import model.User;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -8,6 +10,9 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.List;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -62,5 +67,80 @@ class FileManagerTest {
         assertEquals(85_250.75, loadedUser.getBalance());
         assertEquals(3, loadedUser.getPortfolio().getQuantity("AAPL"));
         assertEquals(18097.66, loadedUser.getPortfolio().getAveragePrice("AAPL"));
+    }
+
+    @Test
+    void shouldRoundTripSaveAllAndLoadAllCleanly() throws IOException {
+        FileManager fileManager = new FileManager(tempDir);
+        StockMarket savedMarket = new StockMarket();
+        savedMarket.setStocks(List.of(
+                new Stock("AAPL", "Apple", 18500.50, 1.25),
+                new Stock("MSFT", "Microsoft", 39000.00, -0.40)
+        ));
+
+        User savedUser = new User("Trader");
+        Stock aapl = savedMarket.getStockBySymbol("AAPL");
+        assertNotNull(aapl);
+        assertTrue(savedUser.buyStock(aapl, 2));
+
+        fileManager.saveAll(savedMarket, savedUser);
+
+        StockMarket loadedMarket = new StockMarket();
+        User loadedUser = new User("Trader");
+        fileManager.loadAll(loadedMarket, loadedUser);
+
+        assertEquals(2, loadedMarket.getStocks().size());
+        assertEquals(18500.50, loadedMarket.getStockBySymbol("AAPL").getCurrentPrice());
+        assertEquals(savedUser.getBalance(), loadedUser.getBalance());
+        assertEquals(2, loadedUser.getPortfolio().getQuantity("AAPL"));
+        assertEquals(1, loadedUser.getTransactions().size());
+        assertEquals(Transaction.Type.BUY, loadedUser.getTransactions().get(0).getType());
+
+        try (Stream<Path> files = Files.list(tempDir)) {
+            assertFalse(files.anyMatch(p -> p.getFileName().toString().endsWith(".tmp")));
+        }
+    }
+
+    @Test
+    void shouldRejectMalformedStocksAndTransactionsOnLoad() throws IOException {
+        FileManager fileManager = new FileManager(tempDir);
+
+        Files.writeString(tempDir.resolve("stocks.txt"),
+                "AAPL|Apple|100.00|1.0\nBAD|Stock|-10.0|0.5\n", StandardCharsets.UTF_8);
+        IOException stockEx = assertThrows(IOException.class, fileManager::loadStocks);
+        assertTrue(stockEx.getMessage().contains("Invalid stock record"));
+
+        Files.writeString(tempDir.resolve("transactions.txt"),
+                "BUY|AAPL|1|100.00|100.00|2026-07-26 20:56:32\nINVALID_TX_LINE\n",
+                StandardCharsets.UTF_8);
+        User user = new User("Trader");
+        user.addLoadedTransaction(new Transaction(Transaction.Type.BUY, "MSFT", 1, 200.00));
+
+        IOException txEx = assertThrows(IOException.class, () -> fileManager.loadTransactions(user));
+        assertTrue(txEx.getMessage().contains("Invalid transaction record"));
+        assertEquals(1, user.getTransactions().size());
+        assertEquals("MSFT", user.getTransactions().get(0).getSymbol());
+    }
+
+    @Test
+    void shouldPreserveExistingFileContentsWhenSerializationFailsBeforeReplacement() throws IOException {
+        FileManager fileManager = new FileManager(tempDir);
+
+        List<Stock> initialStocks = List.of(new Stock("AAPL", "Apple", 18000.00, 1.00));
+        fileManager.saveStocks(initialStocks);
+        String originalStocksContent = Files.readString(tempDir.resolve("stocks.txt"), StandardCharsets.UTF_8);
+
+        List<Stock> brokenStocks = Arrays.asList(
+                new Stock("MSFT", "Microsoft", 38000.00, 0.50),
+                null
+        );
+        assertThrows(IllegalArgumentException.class, () -> fileManager.saveStocks(brokenStocks));
+
+        assertEquals(originalStocksContent,
+                Files.readString(tempDir.resolve("stocks.txt"), StandardCharsets.UTF_8));
+
+        try (Stream<Path> files = Files.list(tempDir)) {
+            assertFalse(files.anyMatch(p -> p.getFileName().toString().endsWith(".tmp")));
+        }
     }
 }

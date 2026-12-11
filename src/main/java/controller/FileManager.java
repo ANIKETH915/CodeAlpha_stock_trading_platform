@@ -10,9 +10,11 @@ import java.io.BufferedWriter;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -29,6 +31,11 @@ import java.util.Objects;
  *
  * When running from a JAR, the data folder is created next to the JAR file
  * so file handling continues to work after packaging.
+ *
+ * <p>Individual file writes use temporary sibling files and atomic replacement
+ * where supported by the filesystem. Cross-file saves in {@link #saveAll} are
+ * not a multi-file atomic transaction; PostgreSQL transactions will replace this
+ * legacy persistence mechanism during backend migration.
  */
 public class FileManager {
 
@@ -97,7 +104,9 @@ public class FileManager {
             savePortfolio(user);
         }
         if (!Files.exists(transactionsPath())) {
-            Files.writeString(transactionsPath(), "", StandardCharsets.UTF_8);
+            writeAtomically(transactionsPath(), writer -> {
+                // Create an empty transactions file on initial setup.
+            });
         }
     }
 
@@ -150,16 +159,20 @@ public class FileManager {
     }
 
     /**
-     * Saves the current stock list to stocks.txt.
+     * Saves the current stock list to stocks.txt using a temporary sibling file
+     * and atomic replacement where supported.
      */
     public void saveStocks(List<Stock> stocks) throws IOException {
-        ensureDataDirectory();
-        try (BufferedWriter writer = Files.newBufferedWriter(stocksPath(), StandardCharsets.UTF_8)) {
+        Objects.requireNonNull(stocks, "Stocks list cannot be null.");
+        writeAtomically(stocksPath(), writer -> {
             for (Stock stock : stocks) {
+                if (stock == null) {
+                    throw new IllegalArgumentException("Stock entry cannot be null.");
+                }
                 writer.write(stock.toFileString());
                 writer.newLine();
             }
-        }
+        });
     }
 
     // -------------------------------------------------------------------------
@@ -172,6 +185,7 @@ public class FileManager {
      * partially mutate user state or silently reset the balance.
      */
     public void loadPortfolio(User user) throws IOException {
+        Objects.requireNonNull(user, "User cannot be null.");
         ensureDataDirectory();
         Path path = portfolioPath();
 
@@ -234,11 +248,12 @@ public class FileManager {
     }
 
     /**
-     * Saves the user's balance and portfolio holdings to portfolio.txt.
+     * Saves the user's balance and portfolio holdings to portfolio.txt using a
+     * temporary sibling file and atomic replacement where supported.
      */
     public void savePortfolio(User user) throws IOException {
-        ensureDataDirectory();
-        try (BufferedWriter writer = Files.newBufferedWriter(portfolioPath(), StandardCharsets.UTF_8)) {
+        Objects.requireNonNull(user, "User cannot be null.");
+        writeAtomically(portfolioPath(), writer -> {
             writer.write(String.valueOf(user.getBalance()));
             writer.newLine();
 
@@ -250,7 +265,7 @@ public class FileManager {
                 writer.write(symbol + "|" + qty + "|" + avg);
                 writer.newLine();
             }
-        }
+        });
     }
 
     // -------------------------------------------------------------------------
@@ -261,6 +276,7 @@ public class FileManager {
      * Loads transaction history from transactions.txt into the user object.
      */
     public void loadTransactions(User user) throws IOException {
+        Objects.requireNonNull(user, "User cannot be null.");
         ensureDataDirectory();
         Path path = transactionsPath();
 
@@ -295,22 +311,35 @@ public class FileManager {
     }
 
     /**
-     * Saves the full transaction history to transactions.txt.
+     * Saves the full transaction history to transactions.txt using a temporary
+     * sibling file and atomic replacement where supported.
      */
     public void saveTransactions(User user) throws IOException {
-        ensureDataDirectory();
-        try (BufferedWriter writer = Files.newBufferedWriter(transactionsPath(), StandardCharsets.UTF_8)) {
+        Objects.requireNonNull(user, "User cannot be null.");
+        writeAtomically(transactionsPath(), writer -> {
             for (Transaction tx : user.getTransactions()) {
+                if (tx == null) {
+                    throw new IllegalArgumentException("Transaction entry cannot be null.");
+                }
                 writer.write(tx.toFileString());
                 writer.newLine();
             }
-        }
+        });
     }
 
     /**
      * Saves stocks, portfolio, and transactions in one call.
+     *
+     * <p>Limitation: Although each file is individually written via a temporary
+     * sibling file and atomic replacement (when supported), saving across three
+     * separate files is not a multi-file atomic transaction. A failure midway
+     * through {@code saveAll} can leave earlier files updated while later files
+     * remain at their prior contents. PostgreSQL transactions will replace this
+     * legacy file-based persistence during backend migration.
      */
     public void saveAll(StockMarket market, User user) throws IOException {
+        Objects.requireNonNull(market, "StockMarket cannot be null.");
+        Objects.requireNonNull(user, "User cannot be null.");
         saveStocks(market.getStocks());
         savePortfolio(user);
         saveTransactions(user);
@@ -320,6 +349,8 @@ public class FileManager {
      * Loads all persisted data. Creates defaults and missing files on first launch.
      */
     public void loadAll(StockMarket market, User user) throws IOException {
+        Objects.requireNonNull(market, "StockMarket cannot be null.");
+        Objects.requireNonNull(user, "User cannot be null.");
         ensureDataFiles(user);
 
         List<Stock> stocks = loadStocks();
@@ -331,5 +362,43 @@ public class FileManager {
         }
         loadPortfolio(user);
         loadTransactions(user);
+    }
+
+    @FunctionalInterface
+    private interface WriterTask {
+        void write(BufferedWriter writer) throws IOException;
+    }
+
+    private void writeAtomically(Path targetPath, WriterTask writerTask) throws IOException {
+        ensureDataDirectory();
+        Path parent = targetPath.getParent();
+        if (parent == null) {
+            parent = dataDirectory;
+        }
+        Path tempFile = Files.createTempFile(parent, targetPath.getFileName().toString() + ".", ".tmp");
+        try {
+            try (BufferedWriter writer = Files.newBufferedWriter(tempFile, StandardCharsets.UTF_8)) {
+                writerTask.write(writer);
+            }
+            moveReplacingTarget(tempFile, targetPath);
+        } finally {
+            deleteQuietly(tempFile);
+        }
+    }
+
+    private static void moveReplacingTarget(Path source, Path target) throws IOException {
+        try {
+            Files.move(source, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } catch (AtomicMoveNotSupportedException e) {
+            Files.move(source, target, StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    private static void deleteQuietly(Path path) {
+        try {
+            Files.deleteIfExists(path);
+        } catch (IOException ignored) {
+            // Best-effort cleanup so primary failure is not masked
+        }
     }
 }
