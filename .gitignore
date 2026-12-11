@@ -33,6 +33,11 @@ Thumbs.db
 *.bak
 *.old
 
+# Local secrets
+.env
+.env.*
+!.env.example
+
 # Executable JAR
 *.jar
 !TradeFlow.jar

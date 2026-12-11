@@ -39,28 +39,36 @@ The application uses an object-oriented design and stores your portfolio data in
 ## Project Structure
 
 ```
-Stock_TradingPlatform/
+CodeAlpha_stock_trading_platform/
+├── pom.xml                           # Maven build configuration
 ├── src/
-│   ├── Main.java                 # Application entry point
-│   ├── model/
-│   │   ├── Stock.java            # Stock symbol, price, daily change
-│   │   ├── Portfolio.java        # Holdings and average buy prices
-│   │   ├── Transaction.java      # Buy/Sell transaction record
-│   │   └── User.java             # Balance, portfolio, trade actions
-│   ├── controller/
-│   │   ├── StockMarket.java      # Market list and price refresh
-│   │   └── FileManager.java      # Load/save text files
-│   └── view/
-│       ├── SplashScreen.java     # Startup splash screen
-│       └── Dashboard.java        # Main trading UI
+│   ├── main/
+│   │   ├── java/
+│   │   │   ├── Main.java             # Application entry point
+│   │   │   ├── model/
+│   │   │   │   ├── Stock.java        # Stock symbol, price, daily change
+│   │   │   │   ├── Portfolio.java    # Holdings and average buy prices
+│   │   │   │   ├── Transaction.java  # Buy/Sell transaction record
+│   │   │   │   └── User.java         # Balance, portfolio, trade actions
+│   │   │   ├── controller/
+│   │   │   │   ├── StockMarket.java  # Market list and price refresh
+│   │   │   │   └── FileManager.java  # Load/save text files
+│   │   │   └── view/
+│   │   │       ├── SplashScreen.java # Startup splash screen
+│   │   │       └── Dashboard.java    # Main trading UI
+│   │   └── resources/                # Application resources
+│   └── test/
+│       └── java/
+│           └── model/
+│               └── UserTest.java     # JUnit 5 unit tests
 ├── data/
 │   ├── stocks.txt
 │   ├── portfolio.txt
 │   └── transactions.txt
-├── release/
-│   ├── TradeFlow.jar             # Executable JAR
-│   └── README.txt
-├── screenshots/                  # README images
+├── target/
+│   └── TradeFlow.jar                 # Newly generated Maven executable JAR
+├── TradeFlow.jar                     # Legacy root executable JAR
+├── screenshots/                      # README images
 └── README.md
 ```
 
@@ -122,21 +130,25 @@ When running the JAR, the `data` folder is created next to `TradeFlow.jar` on fi
 
 ## Installation
 
-### Option 1 — Run from Source (IntelliJ IDEA)
+### Option 1 — Build and Run with Maven / IntelliJ IDEA
 
 1. Clone the repository:
    ```bash
-   git clone https://github.com/ANIKETH915/Stock_TradingPlatform.git
+   git clone https://github.com/ANIKETH915/CodeAlpha_stock_trading_platform.git
    ```
-2. Open the project in **IntelliJ IDEA**.
-3. Mark the `src` folder as **Sources Root**.
-4. Run `Main.java`.
+2. Build and run unit tests with Maven:
+   ```bash
+   mvn clean verify
+   ```
+3. Or open the project in **IntelliJ IDEA** by importing `pom.xml` (with `src/main/java` as the source root and `src/test/java` as the test source root) and run `Main.java`.
 
 ### Option 2 — Run the Executable JAR
 
-1. Open the `release` folder.
-2. Double-click `TradeFlow.jar`  
-   **or** run:
+1. Build the Maven JAR with `mvn clean verify` to generate `target/TradeFlow.jar` (the newly generated Maven build):
+   ```bash
+   java -jar target/TradeFlow.jar
+   ```
+2. The root `TradeFlow.jar` is preserved as the legacy build:
    ```bash
    java -jar TradeFlow.jar
    ```
