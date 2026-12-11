@@ -16,6 +16,8 @@ import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.io.IOException;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.text.DecimalFormat;
 import java.time.LocalTime;
 import java.time.LocalDateTime;
@@ -421,10 +423,10 @@ public class Dashboard extends JFrame {
                 IconType.PORTFOLIO, "Total capital deployed."));
         bar.add(createSummaryCard("Current Value", currentValueLabel, currentValueTrend, "Portfolio value", accentTeal,
                 IconType.CHART, "Current valuation of your holdings."));
-        bar.add(createSummaryCard("Total Profit & Loss", profitLossLabel, profitLossTrend, "Total Net P&L", accentPurple,
-                IconType.TRANSACTION, "Total P/L of your portfolio."));
-        bar.add(createSummaryCard("Today's Profit", todayProfitLabel, todayProfitTrend, "Today's net gain", accentOrange,
-                IconType.CLOCK, "Total profit/loss from today's movement."));
+        bar.add(createSummaryCard("Unrealized P&L", profitLossLabel, profitLossTrend, "Open position P&L", accentPurple,
+                IconType.TRANSACTION, "Unrealized profit/loss on your current holdings."));
+        bar.add(createSummaryCard("Last Refresh P&L", todayProfitLabel, todayProfitTrend, "Latest refresh move", accentOrange,
+                IconType.CLOCK, "Estimated P&L change from the latest simulated price refresh."));
         bar.add(createSummaryCard("Portfolio Return %", returnPctLabel, returnPctTrend, "Total Yield", accentBlue,
                 IconType.PERCENT, "Percent return relative to invested capital."));
 
@@ -689,11 +691,13 @@ public class Dashboard extends JFrame {
                             errorLabel.setText("Must be > 0");
                             return;
                         }
-                        double price = stock.getCurrentPrice();
-                        double est = price * qty;
+                        BigDecimal unitPrice = toMoney(stock.getCurrentPrice());
+                        BigDecimal est = unitPrice.multiply(BigDecimal.valueOf(qty))
+                                .setScale(2, RoundingMode.HALF_UP);
+                        BigDecimal availableBalance = toMoney(user.getBalance());
                         estimateLabel.setText("Est. Value: ₹" + MONEY_FMT.format(est));
 
-                        if (est > user.getBalance()) {
+                        if (est.compareTo(availableBalance) > 0) {
                             errorLabel.setText("Exceeds cash balance");
                         } else {
                             errorLabel.setText("");
@@ -721,7 +725,7 @@ public class Dashboard extends JFrame {
     }
 
     private JPanel buildHoldingsPanel() {
-        String[] columns = {"Logo", "Symbol", "Qty", "Avg Price (₹)", "Current (₹)", "Today's Change", "P/L (₹)", "Return %"};
+        String[] columns = {"Logo", "Symbol", "Qty", "Avg Price (₹)", "Current (₹)", "Last Price Change", "P/L (₹)", "Return %"};
         holdingsTableModel = newDefaultModel(columns);
 
         holdingsTable = createStyledTable(holdingsTableModel);
@@ -820,8 +824,13 @@ public class Dashboard extends JFrame {
         if (stock == null) {
             return;
         }
-        double balance = user.getBalance();
-        int max = (int) (balance / stock.getCurrentPrice());
+        BigDecimal balance = toMoney(user.getBalance());
+        BigDecimal price = toMoney(stock.getCurrentPrice());
+        int max = price.compareTo(BigDecimal.ZERO) > 0
+                ? balance.divideToIntegralValue(price)
+                        .min(BigDecimal.valueOf(Integer.MAX_VALUE))
+                        .intValue()
+                : 0;
         if (max > 0) {
             quantityField.setText(String.valueOf(max));
         } else {
@@ -935,6 +944,9 @@ public class Dashboard extends JFrame {
         nameLbl.setFont(FONT_BOLD);
         nameLbl.setForeground(textDark);
         JTextField nameField = new JTextField(user.getName());
+        nameField.setEditable(false);
+        nameField.setFocusable(false);
+        nameField.setToolTipText("Trader name is read-only.");
         nameField.setBackground(isDarkMode ? new Color(22, 28, 46) : Color.WHITE);
         nameField.setForeground(textDark);
         nameField.setCaretColor(textDark);
@@ -953,9 +965,7 @@ public class Dashboard extends JFrame {
                 "Resetting will clear all transaction history, stock holdings, and restore the cash balance to ₹1,00,000.00.\nAre you sure you want to continue?",
                 "Confirm Hard Reset", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
             if (confirm == JOptionPane.YES_OPTION) {
-                user.setBalance(100000.0);
-                user.getPortfolio().clear();
-                user.getRecentTransactions().clear();
+                user.resetTradingAccount();
                 persistData();
                 refreshAllViews();
                 JOptionPane.showMessageDialog(panel, "Simulator database reset successfully.", "Reset Done", JOptionPane.INFORMATION_MESSAGE);
@@ -1032,10 +1042,13 @@ public class Dashboard extends JFrame {
             return;
         }
 
-        double cost = stock.getCurrentPrice() * qty;
-        if (cost > user.getBalance()) {
+        BigDecimal unitPrice = toMoney(stock.getCurrentPrice());
+        BigDecimal cost = unitPrice.multiply(BigDecimal.valueOf(qty))
+                .setScale(2, RoundingMode.HALF_UP);
+        BigDecimal availableBalance = toMoney(user.getBalance());
+        if (cost.compareTo(availableBalance) > 0) {
             showError("Insufficient cash balance.\nRequires: ₹" + MONEY_FMT.format(cost)
-                    + "\nAvailable: ₹" + MONEY_FMT.format(user.getBalance()));
+                    + "\nAvailable: ₹" + MONEY_FMT.format(availableBalance));
             return;
         }
 
@@ -1085,7 +1098,9 @@ public class Dashboard extends JFrame {
             return;
         }
 
-        double proceeds = stock.getCurrentPrice() * qty;
+        BigDecimal unitPrice = toMoney(stock.getCurrentPrice());
+        BigDecimal proceeds = unitPrice.multiply(BigDecimal.valueOf(qty))
+                .setScale(2, RoundingMode.HALF_UP);
         int confirm = JOptionPane.showConfirmDialog(this,
                 String.format("Sell %d share(s) of %s for ₹%s?",
                         qty, stock.getCompany(), MONEY_FMT.format(proceeds)),
@@ -1147,6 +1162,10 @@ public class Dashboard extends JFrame {
 
     private void showError(String message) {
         JOptionPane.showMessageDialog(this, message, "Order Invalid", JOptionPane.ERROR_MESSAGE);
+    }
+
+    private static BigDecimal toMoney(double amount) {
+        return BigDecimal.valueOf(amount).setScale(2, RoundingMode.HALF_UP);
     }
 
     // =========================================================================

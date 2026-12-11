@@ -16,6 +16,7 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Handles reading and writing application data to text files.
@@ -40,6 +41,12 @@ public class FileManager {
 
     public FileManager() {
         this.dataDirectory = resolveDataDirectory();
+    }
+
+    public FileManager(Path dataDirectory) {
+        this.dataDirectory = Objects.requireNonNull(dataDirectory, "Data directory cannot be null")
+                .toAbsolutePath()
+                .normalize();
     }
 
     /**
@@ -124,11 +131,19 @@ public class FileManager {
 
         try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
             String line;
+            int lineNumber = 0;
             while ((line = reader.readLine()) != null) {
-                Stock stock = Stock.fromFileString(line.trim());
-                if (stock != null) {
-                    stocks.add(stock);
+                lineNumber++;
+                String trimmed = line.trim();
+                if (trimmed.isEmpty()) {
+                    continue;
                 }
+                Stock stock = Stock.fromFileString(trimmed);
+                if (stock == null) {
+                    throw new IOException("Invalid stock record in " + path
+                            + " at line " + lineNumber + ": '" + trimmed + "'");
+                }
+                stocks.add(stock);
             }
         }
         return stocks;
@@ -153,6 +168,8 @@ public class FileManager {
 
     /**
      * Loads the user's cash balance and portfolio holdings from portfolio.txt.
+     * Validates all records before applying changes so malformed files cannot
+     * partially mutate user state or silently reset the balance.
      */
     public void loadPortfolio(User user) throws IOException {
         ensureDataDirectory();
@@ -162,37 +179,57 @@ public class FileManager {
             return;
         }
 
-        Portfolio portfolio = user.getPortfolio();
-        portfolio.clear();
+        double parsedBalance;
+        Portfolio stagedPortfolio = new Portfolio();
 
         try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
             String balanceLine = reader.readLine();
-            if (balanceLine != null && !balanceLine.isBlank()) {
-                try {
-                    user.setBalance(Double.parseDouble(balanceLine.trim()));
-                } catch (NumberFormatException ignored) {
-                    // Keep existing balance if parse fails
-                }
+            if (balanceLine == null || balanceLine.isBlank()) {
+                throw new IOException("Invalid portfolio data in " + path + ": missing saved balance.");
+            }
+            try {
+                parsedBalance = Double.parseDouble(balanceLine.trim());
+            } catch (NumberFormatException e) {
+                throw new IOException("Invalid saved balance in " + path + ": '" + balanceLine.trim() + "'", e);
+            }
+            if (!Double.isFinite(parsedBalance) || parsedBalance < 0.0) {
+                throw new IOException("Invalid saved balance in " + path + ": " + parsedBalance);
             }
 
             String line;
+            int lineNumber = 1;
             while ((line = reader.readLine()) != null) {
+                lineNumber++;
                 if (line.isBlank()) {
                     continue;
                 }
-                String[] parts = line.split("\\|");
-                if (parts.length < 3) {
-                    continue;
+                String[] parts = line.split("\\|", -1);
+                if (parts.length != 3) {
+                    throw new IOException("Malformed holding record in " + path
+                            + " at line " + lineNumber + ": '" + line + "'");
                 }
                 try {
                     String symbol = parts[0].trim();
                     int qty = Integer.parseInt(parts[1].trim());
+                    if (qty <= 0) {
+                        throw new IOException("Invalid holding quantity in " + path
+                                + " at line " + lineNumber + ": " + qty);
+                    }
                     double avgPrice = Double.parseDouble(parts[2].trim());
-                    portfolio.setHolding(symbol, qty, avgPrice);
-                } catch (NumberFormatException ignored) {
-                    // Skip malformed holding lines
+                    stagedPortfolio.setHolding(symbol, qty, avgPrice);
+                } catch (IllegalArgumentException e) {
+                    throw new IOException("Invalid holding record in " + path
+                            + " at line " + lineNumber + ": " + e.getMessage(), e);
                 }
             }
+        }
+
+        user.setBalance(parsedBalance);
+        Portfolio portfolio = user.getPortfolio();
+        portfolio.clear();
+        for (Map.Entry<String, Integer> entry : stagedPortfolio.getHoldings().entrySet()) {
+            String symbol = entry.getKey();
+            portfolio.setHolding(symbol, entry.getValue(), stagedPortfolio.getAveragePrice(symbol));
         }
     }
 
@@ -227,20 +264,33 @@ public class FileManager {
         ensureDataDirectory();
         Path path = transactionsPath();
 
-        user.clearTransactions();
-
         if (!Files.exists(path)) {
+            user.clearTransactions();
             return;
         }
 
+        List<Transaction> loaded = new ArrayList<>();
         try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
             String line;
+            int lineNumber = 0;
             while ((line = reader.readLine()) != null) {
-                Transaction tx = Transaction.fromFileString(line.trim());
-                if (tx != null) {
-                    user.addLoadedTransaction(tx);
+                lineNumber++;
+                String trimmed = line.trim();
+                if (trimmed.isEmpty()) {
+                    continue;
                 }
+                Transaction tx = Transaction.fromFileString(trimmed);
+                if (tx == null) {
+                    throw new IOException("Invalid transaction record in " + path
+                            + " at line " + lineNumber + ": '" + trimmed + "'");
+                }
+                loaded.add(tx);
             }
+        }
+
+        user.clearTransactions();
+        for (Transaction tx : loaded) {
+            user.addLoadedTransaction(tx);
         }
     }
 

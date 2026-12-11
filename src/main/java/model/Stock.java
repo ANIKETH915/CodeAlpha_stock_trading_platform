@@ -1,14 +1,19 @@
 package model;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+
 /**
  * Represents a single stock listed on the simulated market.
  * Holds symbol, company name, current price, and daily percentage change.
  */
 public class Stock {
 
+    private static final int PRICE_SCALE = 2;
+
     private final String symbol;
     private final String company;
-    private double currentPrice;
+    private BigDecimal currentPrice;
     private double dailyChangePercent;
 
     /**
@@ -20,10 +25,10 @@ public class Stock {
      * @param dailyChangePercent daily percentage change (can be negative)
      */
     public Stock(String symbol, String company, double currentPrice, double dailyChangePercent) {
-        this.symbol = symbol;
-        this.company = company;
-        this.currentPrice = currentPrice;
-        this.dailyChangePercent = dailyChangePercent;
+        this.symbol = validateText(symbol, "Stock symbol");
+        this.company = validateText(company, "Company name");
+        this.currentPrice = validateAndRoundPrice(currentPrice);
+        this.dailyChangePercent = validatePercentage(dailyChangePercent);
     }
 
     public String getSymbol() {
@@ -35,11 +40,11 @@ public class Stock {
     }
 
     public double getCurrentPrice() {
-        return currentPrice;
+        return currentPrice.doubleValue();
     }
 
     public void setCurrentPrice(double currentPrice) {
-        this.currentPrice = currentPrice;
+        this.currentPrice = validateAndRoundPrice(currentPrice);
     }
 
     public double getDailyChangePercent() {
@@ -47,14 +52,14 @@ public class Stock {
     }
 
     public void setDailyChangePercent(double dailyChangePercent) {
-        this.dailyChangePercent = dailyChangePercent;
+        this.dailyChangePercent = validatePercentage(dailyChangePercent);
     }
 
     /**
      * Serializes this stock to a pipe-delimited line for file storage.
      */
     public String toFileString() {
-        return symbol + "|" + company + "|" + currentPrice + "|" + dailyChangePercent;
+        return symbol + "|" + company + "|" + currentPrice.toPlainString() + "|" + dailyChangePercent;
     }
 
     /**
@@ -67,8 +72,8 @@ public class Stock {
         if (line == null || line.isBlank()) {
             return null;
         }
-        String[] parts = line.split("\\|");
-        if (parts.length < 4) {
+        String[] parts = line.split("\\|", -1);
+        if (parts.length != 4) {
             return null;
         }
         try {
@@ -78,7 +83,7 @@ public class Stock {
                     Double.parseDouble(parts[2].trim()),
                     Double.parseDouble(parts[3].trim())
             );
-        } catch (NumberFormatException e) {
+        } catch (RuntimeException e) {
             return null;
         }
     }
@@ -86,5 +91,30 @@ public class Stock {
     @Override
     public String toString() {
         return symbol + " - " + company;
+    }
+
+    private static String validateText(String value, String fieldName) {
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException(fieldName + " cannot be null or blank.");
+        }
+        return value.trim();
+    }
+
+    private static BigDecimal validateAndRoundPrice(double price) {
+        if (!Double.isFinite(price) || price <= 0.0) {
+            throw new IllegalArgumentException("Stock price must be a positive finite value.");
+        }
+        BigDecimal rounded = BigDecimal.valueOf(price).setScale(PRICE_SCALE, RoundingMode.HALF_UP);
+        if (rounded.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("Stock price must be at least 0.01.");
+        }
+        return rounded;
+    }
+
+    private static double validatePercentage(double changePercent) {
+        if (!Double.isFinite(changePercent)) {
+            throw new IllegalArgumentException("Daily change percent must be finite.");
+        }
+        return changePercent;
     }
 }

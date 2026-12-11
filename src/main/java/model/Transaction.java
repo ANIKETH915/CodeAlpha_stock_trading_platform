@@ -1,7 +1,10 @@
 package model;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Objects;
 
 /**
  * Represents a single buy or sell transaction executed by the user.
@@ -12,25 +15,27 @@ public class Transaction {
         BUY, SELL
     }
 
+    private static final int MONEY_SCALE = 2;
     private static final DateTimeFormatter FORMATTER =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     private final Type type;
     private final String symbol;
     private final int quantity;
-    private final double pricePerShare;
-    private final double totalAmount;
+    private final BigDecimal pricePerShare;
+    private final BigDecimal totalAmount;
     private final LocalDateTime timestamp;
 
     /**
      * Creates a transaction with the current timestamp.
      */
     public Transaction(Type type, String symbol, int quantity, double pricePerShare) {
-        this.type = type;
-        this.symbol = symbol;
-        this.quantity = quantity;
-        this.pricePerShare = pricePerShare;
-        this.totalAmount = quantity * pricePerShare;
+        this.type = Objects.requireNonNull(type, "Transaction type cannot be null.");
+        this.symbol = validateSymbol(symbol);
+        this.quantity = validateQuantity(quantity);
+        this.pricePerShare = validateAndRoundMoney(pricePerShare, "Price per share");
+        this.totalAmount = this.pricePerShare.multiply(BigDecimal.valueOf(quantity))
+                .setScale(MONEY_SCALE, RoundingMode.HALF_UP);
         this.timestamp = LocalDateTime.now();
     }
 
@@ -39,12 +44,12 @@ public class Transaction {
      */
     public Transaction(Type type, String symbol, int quantity, double pricePerShare,
                        double totalAmount, LocalDateTime timestamp) {
-        this.type = type;
-        this.symbol = symbol;
-        this.quantity = quantity;
-        this.pricePerShare = pricePerShare;
-        this.totalAmount = totalAmount;
-        this.timestamp = timestamp;
+        this.type = Objects.requireNonNull(type, "Transaction type cannot be null.");
+        this.symbol = validateSymbol(symbol);
+        this.quantity = validateQuantity(quantity);
+        this.pricePerShare = validateAndRoundMoney(pricePerShare, "Price per share");
+        this.totalAmount = validateAndRoundMoney(totalAmount, "Total amount");
+        this.timestamp = Objects.requireNonNull(timestamp, "Transaction timestamp cannot be null.");
     }
 
     public Type getType() {
@@ -60,11 +65,11 @@ public class Transaction {
     }
 
     public double getPricePerShare() {
-        return pricePerShare;
+        return pricePerShare.doubleValue();
     }
 
     public double getTotalAmount() {
-        return totalAmount;
+        return totalAmount.doubleValue();
     }
 
     public LocalDateTime getTimestamp() {
@@ -81,7 +86,8 @@ public class Transaction {
      */
     public String toFileString() {
         return type.name() + "|" + symbol + "|" + quantity + "|"
-                + pricePerShare + "|" + totalAmount + "|" + getFormattedTimestamp();
+                + pricePerShare.toPlainString() + "|" + totalAmount.toPlainString()
+                + "|" + getFormattedTimestamp();
     }
 
     /**
@@ -94,8 +100,8 @@ public class Transaction {
         if (line == null || line.isBlank()) {
             return null;
         }
-        String[] parts = line.split("\\|");
-        if (parts.length < 6) {
+        String[] parts = line.split("\\|", -1);
+        if (parts.length != 6) {
             return null;
         }
         try {
@@ -106,8 +112,33 @@ public class Transaction {
             double total = Double.parseDouble(parts[4].trim());
             LocalDateTime time = LocalDateTime.parse(parts[5].trim(), FORMATTER);
             return new Transaction(type, symbol, quantity, price, total, time);
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             return null;
         }
+    }
+
+    private static String validateSymbol(String symbol) {
+        if (symbol == null || symbol.isBlank()) {
+            throw new IllegalArgumentException("Stock symbol cannot be null or blank.");
+        }
+        return symbol.trim();
+    }
+
+    private static int validateQuantity(int quantity) {
+        if (quantity <= 0) {
+            throw new IllegalArgumentException("Transaction quantity must be positive.");
+        }
+        return quantity;
+    }
+
+    private static BigDecimal validateAndRoundMoney(double amount, String fieldName) {
+        if (!Double.isFinite(amount) || amount <= 0.0) {
+            throw new IllegalArgumentException(fieldName + " must be a positive finite value.");
+        }
+        BigDecimal rounded = BigDecimal.valueOf(amount).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+        if (rounded.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException(fieldName + " must be at least 0.01.");
+        }
+        return rounded;
     }
 }

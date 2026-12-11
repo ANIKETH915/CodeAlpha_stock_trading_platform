@@ -1,5 +1,7 @@
 package model;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -12,8 +14,11 @@ public class User {
     /** Starting virtual balance in INR. */
     public static final double INITIAL_BALANCE = 100_000.0;
 
+    private static final int MONEY_SCALE = 2;
+    private static final BigDecimal MIN_SHARE_PRICE = new BigDecimal("0.01");
+
     private final String name;
-    private double balance;
+    private BigDecimal balance;
     private final Portfolio portfolio;
     private final List<Transaction> transactions;
 
@@ -24,7 +29,7 @@ public class User {
      */
     public User(String name) {
         this.name = name;
-        this.balance = INITIAL_BALANCE;
+        this.balance = toMoney(INITIAL_BALANCE);
         this.portfolio = new Portfolio();
         this.transactions = new ArrayList<>();
     }
@@ -34,11 +39,14 @@ public class User {
     }
 
     public double getBalance() {
-        return balance;
+        return balance.doubleValue();
     }
 
     public void setBalance(double balance) {
-        this.balance = balance;
+        if (!Double.isFinite(balance) || balance < 0.0) {
+            throw new IllegalArgumentException("Balance must be a non-negative finite value.");
+        }
+        this.balance = toMoney(balance);
     }
 
     public Portfolio getPortfolio() {
@@ -59,29 +67,51 @@ public class User {
     }
 
     /**
+     * Resets the trading account to the initial balance with empty holdings and history.
+     */
+    public void resetTradingAccount() {
+        setBalance(INITIAL_BALANCE);
+        portfolio.clear();
+        transactions.clear();
+    }
+
+    /**
      * Attempts to buy shares of the given stock.
      *
      * @param stock    stock to purchase
      * @param quantity number of shares
-     * @return true if the buy succeeded, false if funds are insufficient or quantity invalid
+     * @return true if the buy succeeded, false if funds are insufficient or inputs invalid
      */
     public boolean buyStock(Stock stock, int quantity) {
-        if (stock == null || quantity <= 0) {
-            return false;
-        }
-        double totalCost = stock.getCurrentPrice() * quantity;
-        if (totalCost > balance) {
+        if (!isValidTradeInput(stock, quantity)) {
             return false;
         }
 
-        balance -= totalCost;
-        portfolio.addShares(stock.getSymbol(), quantity, stock.getCurrentPrice());
-        transactions.add(new Transaction(
+        String symbol = stock.getSymbol().trim();
+        BigDecimal unitPrice = toMoney(stock.getCurrentPrice());
+        BigDecimal totalCost = unitPrice.multiply(BigDecimal.valueOf(quantity))
+                .setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+
+        if (totalCost.compareTo(balance) > 0) {
+            return false;
+        }
+
+        int currentQty = portfolio.getQuantity(symbol);
+        if ((long) currentQty + quantity > Integer.MAX_VALUE) {
+            return false;
+        }
+
+        BigDecimal newBalance = balance.subtract(totalCost).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+        Transaction transaction = new Transaction(
                 Transaction.Type.BUY,
-                stock.getSymbol(),
+                symbol,
                 quantity,
-                stock.getCurrentPrice()
-        ));
+                unitPrice.doubleValue()
+        );
+
+        portfolio.addShares(symbol, quantity, unitPrice.doubleValue());
+        this.balance = newBalance;
+        transactions.add(transaction);
         return true;
     }
 
@@ -90,24 +120,35 @@ public class User {
      *
      * @param stock    stock to sell
      * @param quantity number of shares
-     * @return true if the sell succeeded, false if holdings are insufficient or quantity invalid
+     * @return true if the sell succeeded, false if holdings are insufficient or inputs invalid
      */
     public boolean sellStock(Stock stock, int quantity) {
-        if (stock == null || quantity <= 0) {
-            return false;
-        }
-        if (!portfolio.removeShares(stock.getSymbol(), quantity)) {
+        if (!isValidTradeInput(stock, quantity)) {
             return false;
         }
 
-        double proceeds = stock.getCurrentPrice() * quantity;
-        balance += proceeds;
-        transactions.add(new Transaction(
+        String symbol = stock.getSymbol().trim();
+        if (portfolio.getQuantity(symbol) < quantity) {
+            return false;
+        }
+
+        BigDecimal unitPrice = toMoney(stock.getCurrentPrice());
+        BigDecimal proceeds = unitPrice.multiply(BigDecimal.valueOf(quantity))
+                .setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+        BigDecimal newBalance = balance.add(proceeds).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+        Transaction transaction = new Transaction(
                 Transaction.Type.SELL,
-                stock.getSymbol(),
+                symbol,
                 quantity,
-                stock.getCurrentPrice()
-        ));
+                unitPrice.doubleValue()
+        );
+
+        if (!portfolio.removeShares(symbol, quantity)) {
+            return false;
+        }
+
+        this.balance = newBalance;
+        transactions.add(transaction);
         return true;
     }
 
@@ -126,5 +167,24 @@ public class User {
      */
     public void clearTransactions() {
         transactions.clear();
+    }
+
+    private static boolean isValidTradeInput(Stock stock, int quantity) {
+        if (stock == null || quantity <= 0) {
+            return false;
+        }
+        String symbol = stock.getSymbol();
+        if (symbol == null || symbol.isBlank()) {
+            return false;
+        }
+        double price = stock.getCurrentPrice();
+        if (!Double.isFinite(price)) {
+            return false;
+        }
+        return BigDecimal.valueOf(price).compareTo(MIN_SHARE_PRICE) >= 0;
+    }
+
+    private static BigDecimal toMoney(double amount) {
+        return BigDecimal.valueOf(amount).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
     }
 }

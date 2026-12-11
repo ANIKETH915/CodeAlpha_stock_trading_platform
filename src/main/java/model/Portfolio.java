@@ -1,6 +1,8 @@
 package model;
 
-import java.util.Collections;
+import java.math.BigDecimal;
+import java.math.MathContext;
+import java.math.RoundingMode;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -10,11 +12,13 @@ import java.util.Map;
  */
 public class Portfolio {
 
+    private static final int MONEY_SCALE = 2;
+
     /** Maps stock symbol -> quantity owned. */
     private final Map<String, Integer> holdings;
 
-    /** Maps stock symbol -> average buy price per share. */
-    private final Map<String, Double> averagePrices;
+    /** Maps stock symbol -> weighted average buy price per share. */
+    private final Map<String, BigDecimal> averagePrices;
 
     public Portfolio() {
         this.holdings = new HashMap<>();
@@ -29,15 +33,23 @@ public class Portfolio {
      * @param pricePerShare purchase price per share
      */
     public void addShares(String symbol, int quantity, double pricePerShare) {
-        int currentQty = holdings.getOrDefault(symbol, 0);
-        double currentAvg = averagePrices.getOrDefault(symbol, 0.0);
+        String validSymbol = validateSymbol(symbol);
+        if (quantity <= 0) {
+            throw new IllegalArgumentException("Quantity must be positive.");
+        }
+        BigDecimal purchasePrice = validatePositivePrice(pricePerShare);
 
-        double totalCost = (currentQty * currentAvg) + (quantity * pricePerShare);
-        int newQty = currentQty + quantity;
-        double newAvg = newQty > 0 ? totalCost / newQty : 0.0;
+        int currentQty = holdings.getOrDefault(validSymbol, 0);
+        BigDecimal currentAvg = averagePrices.getOrDefault(validSymbol, BigDecimal.ZERO);
 
-        holdings.put(symbol, newQty);
-        averagePrices.put(symbol, newAvg);
+        int newQty = Math.addExact(currentQty, quantity);
+        BigDecimal existingCost = currentAvg.multiply(BigDecimal.valueOf(currentQty));
+        BigDecimal addedCost = purchasePrice.multiply(BigDecimal.valueOf(quantity));
+        BigDecimal newAvg = existingCost.add(addedCost)
+                .divide(BigDecimal.valueOf(newQty), MathContext.DECIMAL128);
+
+        holdings.put(validSymbol, newQty);
+        averagePrices.put(validSymbol, newAvg);
     }
 
     /**
@@ -49,30 +61,40 @@ public class Portfolio {
      * @return true if the sell was possible, false if insufficient shares
      */
     public boolean removeShares(String symbol, int quantity) {
-        int currentQty = holdings.getOrDefault(symbol, 0);
-        if (quantity <= 0 || quantity > currentQty) {
+        if (symbol == null || symbol.isBlank() || quantity <= 0) {
+            return false;
+        }
+        String validSymbol = symbol.trim();
+        int currentQty = holdings.getOrDefault(validSymbol, 0);
+        if (quantity > currentQty) {
             return false;
         }
         int remaining = currentQty - quantity;
         if (remaining == 0) {
-            holdings.remove(symbol);
-            averagePrices.remove(symbol);
+            holdings.remove(validSymbol);
+            averagePrices.remove(validSymbol);
         } else {
-            holdings.put(symbol, remaining);
+            holdings.put(validSymbol, remaining);
         }
         return true;
     }
 
     public int getQuantity(String symbol) {
-        return holdings.getOrDefault(symbol, 0);
+        if (symbol == null || symbol.isBlank()) {
+            return 0;
+        }
+        return holdings.getOrDefault(symbol.trim(), 0);
     }
 
     public double getAveragePrice(String symbol) {
-        return averagePrices.getOrDefault(symbol, 0.0);
+        if (symbol == null || symbol.isBlank()) {
+            return 0.0;
+        }
+        return averagePrices.getOrDefault(symbol.trim(), BigDecimal.ZERO).doubleValue();
     }
 
     public Map<String, Integer> getHoldings() {
-        return Collections.unmodifiableMap(holdings);
+        return Map.copyOf(holdings);
     }
 
     public boolean isEmpty() {
@@ -83,11 +105,7 @@ public class Portfolio {
      * Total amount originally invested across all holdings (qty * avg buy price).
      */
     public double getInvestedAmount() {
-        double invested = 0.0;
-        for (Map.Entry<String, Integer> entry : holdings.entrySet()) {
-            invested += entry.getValue() * averagePrices.getOrDefault(entry.getKey(), 0.0);
-        }
-        return invested;
+        return calculateInvestedAmount().doubleValue();
     }
 
     /**
@@ -96,19 +114,16 @@ public class Portfolio {
      * @param marketPrices map of symbol -> current market price
      */
     public double getCurrentValue(Map<String, Double> marketPrices) {
-        double value = 0.0;
-        for (Map.Entry<String, Integer> entry : holdings.entrySet()) {
-            double price = marketPrices.getOrDefault(entry.getKey(), 0.0);
-            value += entry.getValue() * price;
-        }
-        return value;
+        return calculateCurrentValue(marketPrices).doubleValue();
     }
 
     /**
      * Profit or loss = current value - invested amount.
      */
     public double getProfitLoss(Map<String, Double> marketPrices) {
-        return getCurrentValue(marketPrices) - getInvestedAmount();
+        BigDecimal current = calculateCurrentValue(marketPrices);
+        BigDecimal invested = calculateInvestedAmount();
+        return current.subtract(invested).setScale(MONEY_SCALE, RoundingMode.HALF_UP).doubleValue();
     }
 
     /**
@@ -123,12 +138,58 @@ public class Portfolio {
      * Directly sets a holding (used when loading from file).
      */
     public void setHolding(String symbol, int quantity, double averagePrice) {
-        if (quantity <= 0) {
-            holdings.remove(symbol);
-            averagePrices.remove(symbol);
-        } else {
-            holdings.put(symbol, quantity);
-            averagePrices.put(symbol, averagePrice);
+        String validSymbol = validateSymbol(symbol);
+        if (quantity < 0) {
+            throw new IllegalArgumentException("Holding quantity cannot be negative.");
         }
+        if (quantity == 0) {
+            if (!Double.isFinite(averagePrice) || averagePrice < 0.0) {
+                throw new IllegalArgumentException("Average price must be non-negative and finite.");
+            }
+            holdings.remove(validSymbol);
+            averagePrices.remove(validSymbol);
+            return;
+        }
+        BigDecimal avgPrice = validatePositivePrice(averagePrice);
+        holdings.put(validSymbol, quantity);
+        averagePrices.put(validSymbol, avgPrice);
+    }
+
+    private BigDecimal calculateInvestedAmount() {
+        BigDecimal invested = BigDecimal.ZERO;
+        for (Map.Entry<String, Integer> entry : holdings.entrySet()) {
+            BigDecimal avg = averagePrices.getOrDefault(entry.getKey(), BigDecimal.ZERO);
+            invested = invested.add(avg.multiply(BigDecimal.valueOf(entry.getValue())));
+        }
+        return invested.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+    }
+
+    private BigDecimal calculateCurrentValue(Map<String, Double> marketPrices) {
+        if (marketPrices == null || marketPrices.isEmpty()) {
+            return BigDecimal.ZERO.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+        }
+        BigDecimal value = BigDecimal.ZERO;
+        for (Map.Entry<String, Integer> entry : holdings.entrySet()) {
+            Double rawPrice = marketPrices.get(entry.getKey());
+            if (rawPrice != null && Double.isFinite(rawPrice) && rawPrice > 0.0) {
+                BigDecimal price = BigDecimal.valueOf(rawPrice);
+                value = value.add(price.multiply(BigDecimal.valueOf(entry.getValue())));
+            }
+        }
+        return value.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+    }
+
+    private static String validateSymbol(String symbol) {
+        if (symbol == null || symbol.isBlank()) {
+            throw new IllegalArgumentException("Stock symbol cannot be null or blank.");
+        }
+        return symbol.trim();
+    }
+
+    private static BigDecimal validatePositivePrice(double price) {
+        if (!Double.isFinite(price) || price <= 0.0) {
+            throw new IllegalArgumentException("Price must be a positive finite value.");
+        }
+        return BigDecimal.valueOf(price);
     }
 }
