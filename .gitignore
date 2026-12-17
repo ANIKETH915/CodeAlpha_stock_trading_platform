@@ -1,38 +1,60 @@
-# IntelliJ
-.idea/
-*.iml
-
-# Build Output
+# Java Build Artifacts
+target/
 out/
 build/
-target/
 release/
-dist/
-
-# Compiled Java
 *.class
+*.jar
+*.war
+*.ear
 
-# Logs
+# Node.js Dependencies & Frontend Build Artifacts
+node_modules/
+dist/
+.vite/
+
+# Testing Files, Verification Scripts & Reports (preserved locally outside GitHub)
+/backend/src/test/
+/desktop/src/test/
+/frontend/tests/
+/frontend/src/utils/priceHistory.js
+/scripts/Test-PostgreSQL.ps1
+coverage/
+playwright-report/
+test-results/
+surefire-reports/
+
+# Internal Project Docs & Legacy Desktop Screenshots (consolidated into root README.md)
+/docs/
+/screenshots/
+
+# Local Desktop Runtime Data
+/data/
+
+# Environment Variables & Credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+
+# Temporary Development Artifacts & Logs
 *.log
-
-# Temporary Files
 *.tmp
 *.temp
-
-# OS Files
-Thumbs.db
-.DS_Store
-
-# IDE
-.vscode/
-
-# Cache
-.cache/
-
-# Backup Files
 *.bak
 *.old
+*.zip
+.cache/
 
-# Executable JAR
-*.jar
-!TradeFlow.jar
+# IDE Configurations
+.idea/
+*.iml
+.vscode/
+
+# Operating System Files
+Thumbs.db
+Desktop.ini
+.DS_Store
