@@ -12,10 +12,26 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.security.oauth2.core.*;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
-import org.springframework.security.oauth2.jwt.*;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.security.oauth2.jwt.JwtValidators;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
+import org.springframework.security.web.header.writers.StaticHeadersWriter;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+import java.net.URI;
+import java.util.Arrays;
+import java.util.List;
 
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
@@ -28,10 +44,18 @@ public class SecurityConfig {
     static final String AUDIENCE = "tradeflow-api";
 
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    SecurityFilterChain securityFilterChain(HttpSecurity http,
+            @Value("${tradeflow.api.max-json-bytes:16384}") int maxJsonBytes) throws Exception {
         return http
                 // Only Authorization-header bearer tokens; no cookie-based authentication.
                 .csrf(AbstractHttpConfigurer::disable)
+                .cors(Customizer.withDefaults())
+                .headers(headers -> headers
+                        .addHeaderWriter(new StaticHeadersWriter("Referrer-Policy", "no-referrer"))
+                        .addHeaderWriter(new StaticHeadersWriter("Content-Security-Policy",
+                                "default-src 'none'; frame-ancestors 'none'; base-uri 'none'")))
+                .addFilterAfter(new ApiBudgetFilter(), BearerTokenAuthenticationFilter.class)
+                .addFilterAfter(new JsonBodyLimitFilter(maxJsonBytes), ApiBudgetFilter.class)
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .requestCache(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)
@@ -40,16 +64,64 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/status", "/actuator/health",
-                                "/api/v1/market/stocks", "/api/v1/market/stocks/*").permitAll()
+                                "/api/v1/market/stocks", "/api/v1/market/stocks/*",
+                                "/api/v1/market/stocks/*/history").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/login").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/v1/auth/me").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/auth/me", "/api/v1/portfolio",
+                                "/api/v1/trades", "/api/v1/trades/receipts/*").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/trades/buy", "/api/v1/trades/sell").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/market/stream").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/watchlist").authenticated()
+                        .requestMatchers(HttpMethod.POST,
+                                "/api/v1/watchlist/items/*", "/api/v1/watchlist/alerts",
+                                "/api/v1/watchlist/alerts/*/acknowledge").authenticated()
+                        .requestMatchers(HttpMethod.DELETE,
+                                "/api/v1/watchlist/items/*", "/api/v1/watchlist/alerts/*").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/conditional-orders").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/research/risk",
+                                "/api/v1/research/backtest").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/portfolio/analytics",
+                                "/api/v1/portfolio/analytics/export").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/conditional-orders",
+                                "/api/v1/conditional-orders/*/cancel").authenticated()
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(oauth -> oauth.jwt(Customizer.withDefaults()))
                 .build();
     }
 
     @Bean
-    PasswordEncoder passwordEncoder() { return new BCryptPasswordEncoder(12); }
+    CorsConfigurationSource corsConfigurationSource(
+            @Value("${tradeflow.api.allowed-origins:http://localhost:5173,http://127.0.0.1:5173}")
+            String origins) {
+        CorsConfiguration cors = new CorsConfiguration();
+        cors.setAllowedOrigins(Arrays.stream(origins.split(","))
+                .map(String::strip).filter(origin -> !origin.isEmpty())
+                .map(SecurityConfig::validateOrigin).distinct().toList());
+        cors.setAllowedMethods(List.of("GET", "POST", "DELETE", "OPTIONS"));
+        cors.setAllowedHeaders(List.of("Authorization", "Content-Type", "Idempotency-Key"));
+        cors.setExposedHeaders(List.of("Retry-After", "Content-Disposition", "X-TradeFlow-Truncated"));
+        cors.setAllowCredentials(false);
+        cors.setMaxAge(600L);
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration("/api/v1/**", cors);
+        return source;
+    }
+
+    private static String validateOrigin(String value) {
+        URI uri = URI.create(value);
+        if (!("http".equals(uri.getScheme()) || "https".equals(uri.getScheme()))
+                || uri.getHost() == null || uri.getUserInfo() != null
+                || uri.getQuery() != null || uri.getFragment() != null
+                || !uri.getPath().isEmpty()) {
+            throw new IllegalArgumentException("Invalid API origin");
+        }
+        return value;
+    }
+
+    @Bean
+    PasswordEncoder passwordEncoder() {
+        return new BCryptPasswordEncoder(12);
+    }
 
     @Bean
     SecretKey jwtSecretKey(@Value("${tradeflow.jwt.secret}") String encoded) {

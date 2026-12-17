@@ -1,206 +1,297 @@
-# TradeFlow - Stock Trading Simulator
+# TradeFlow — Market Lab
 
-TradeFlow is a desktop stock trading simulator built with **Java Swing**. It lets you practice buying and selling stocks in a simple virtual market, track your portfolio performance, and review your transaction history — all without real money or internet access.
-
-The application uses an object-oriented design and stores your portfolio data in plain text files, making it lightweight, easy to understand, and ideal for academic projects.
+TradeFlow is an educational stock trading simulation and portfolio management platform delivered as a full-stack web workspace (Spring Boot, PostgreSQL, React, Tailwind CSS v4) alongside a standalone Java Swing desktop simulator.
 
 ---
 
-## Features
+## 1. Project Overview
 
-- Stock Market Simulation
-- Buy Stocks
-- Sell Stocks
-- Portfolio Management
-- Profit/Loss Calculation
-- Market Price Refresh
-- Transaction History
-- File Handling
-- Java Swing GUI
-- Object-Oriented Programming
-- Splash Screen on Startup
-- Status Bar with Market Info
+TradeFlow helps learners practice order execution, portfolio valuation, technical charting, risk inspection, and strategy backtesting in virtual Indian Rupees (`₹`) without real-money risk, brokerage fees, or live exchange feeds. Every newly registered web account starts with `₹1,00,000.00` in virtual cash, backed by server-authoritative `BigDecimal` accounting and PostgreSQL constraints.
 
 ---
 
-## Technologies Used
+## 2. Key Features
 
-| Technology | Purpose |
-|---|---|
-| **Java 17+** | Core application language |
-| **Java Swing** | Desktop GUI |
-| **OOP** | Modular class design |
-| **Collections** | Holdings maps and transaction lists |
-| **File Handling** | Persist portfolio and market data |
-| **IntelliJ IDEA** | Development environment |
+- **Server-authoritative accounting:** Cash balances, weighted average cost basis, realized P&L, unrealized P&L, and holdings are computed and locked transactionally on the server using `BigDecimal` and PostgreSQL `NUMERIC(19, 2)` columns.
+- **Simulated market feed with history:** Seeds five equities (`AAPL`, `AMZN`, `GOOGL`, `MSFT`, `TSLA`) in virtual INR (`₹`), records time-series price observations, and broadcasts real-time `MARKET_UPDATED` invalidations over WebSocket with automatic REST recovery.
+- **Dual client experience:** Full-stack React web application backed by Spring Boot and PostgreSQL, plus the original Java 17 Swing desktop simulator with atomic local file persistence.
+- **Educational analytics & strategy lab:** Portfolio history charts, asset allocation breakdowns, trade win-rate CSV exports, observed risk scoring, and rule-based strategy backtesting isolated from paper balances.
 
 ---
 
-## Project Structure
+## 3. Web Application Features
 
-```
-CodeAlpha_stock_trading_platform/
-├── pom.xml                           # Maven build configuration
-├── src/
-│   ├── main/
-│   │   ├── java/
-│   │   │   ├── Main.java             # Application entry point
-│   │   │   ├── model/
-│   │   │   │   ├── Stock.java        # Stock symbol, price, daily change
-│   │   │   │   ├── Portfolio.java    # Holdings and average buy prices
-│   │   │   │   ├── Transaction.java  # Buy/Sell transaction record
-│   │   │   │   └── User.java         # Balance, portfolio, trade actions
-│   │   │   ├── controller/
-│   │   │   │   ├── StockMarket.java  # Market list and price refresh
-│   │   │   │   └── FileManager.java  # Load/save text files
-│   │   │   └── view/
-│   │   │       ├── SplashScreen.java # Startup splash screen
-│   │   │       └── Dashboard.java    # Main trading UI
-│   │   └── resources/                # Application resources
-│   └── test/
-│       └── java/
-│           └── model/
-│               └── UserTest.java     # JUnit 5 unit tests
-├── data/
-│   ├── stocks.txt
-│   ├── portfolio.txt
-│   └── transactions.txt
-├── target/
-│   └── TradeFlow.jar                 # Newly generated Maven executable JAR
-├── TradeFlow.jar                     # Legacy root executable JAR
-├── screenshots/                      # README images
+- **Public Landing, Registration & Login:** Responsive marketing landing page with dark/light theming, strict 12–72 character (<= 72 UTF-8 byte) registration rules, non-enumerating registration responses (`HTTP 202`), and JWT sign-in (`15`-minute tokens held strictly in React memory).
+- **Personal Overview:** Account net worth, available cash, holdings value, realized P&L, allocation summary, market watch, and onboarding progress checklist.
+- **Market & Trade Terminal:** Three-column workspace featuring live Market Watch (search and sorting), interactive Candlestick & Line price history (`1H`, `1D`, `7D` windows; overlays `SMA 20`, `SMA 50`, `EMA 20`, and sub-panel `RSI 14`), two-step market Buy/Sell Order Ticket with idempotency protection, and position breakdown.
+- **Watchlist & Price Alerts:** Saved instruments alongside above-target and below-target price rules evaluated during market updates, unread notification tracking, and acknowledgement actions.
+- **Conditional Orders:** Automated `LIMIT_BUY`, `LIMIT_SELL`, and `STOP_LOSS` orders (up to `50` pending orders per account; up to `100` orders listed with pending first), safe idempotent `UUID` creation/retry, status verification, and cancellation.
+- **Portfolio & Order History:** Holdings ledger with weighted-average cost basis (`4` decimal display scale), allocation donut chart, and newest-first paginated execution ledger (`page` zero-based, `size` `1`–`100`).
+- **Performance Analytics:** Net-worth time series (`1D`, `7D`, `30D`, retained `30` days), ROI relative to `₹1,00,000.00`, sell-trade win rate, and CSV exports (`portfolio` history and latest `1,000` `trades` with `X-TradeFlow-Truncated` notification).
+- **Strategy Lab:** Heuristic portfolio risk analysis (largest-stock concentration, observed peak-to-trough drawdown, `3`–`7`-minute interval volatility, non-annualized zero-risk-free Sharpe ratio) and backtesting (`BUY_HOLD`, `SMA_CROSSOVER` `5`/`20`, `RSI` `14` `30`/`70`, `1,000`–`10,000,000` INR capital, max `3,000` recorded samples) executing signals strictly on the following observation with whole shares and zero look-ahead bias.
+
+---
+
+## 4. Java Swing Desktop Application
+
+The `desktop/` module preserves the standalone Java 17 Swing trading simulator (`Dashboard` and `SplashScreen`):
+
+- **Independent local storage:** Uses atomic temporary-file staging and target replacement with rollback (`FileManager`) against text files inside a local `data/` directory (`stocks.txt`, `portfolio.txt`, `transactions.txt`) rather than PostgreSQL.
+- **Self-initializing dataset:** On first launch without existing `data/` files beside the JAR (or working directory), the simulator automatically creates `data/`, initializes a `₹1,00,000.00` virtual account, and seeds default quotes.
+- **Built-in trading & theme UI:** Interactive market table, `BigDecimal` weighted-average cost accounting, quick-quantity order pad, portfolio P&L summary, transaction log, dark/light themes, and manual reset option.
+
+---
+
+## 5. Technology Stack
+
+- **Backend:** Java 17, Spring Boot 4.2.0 (Web MVC, WebSocket, Actuator, Validation, Data JPA, Security + OAuth2 Resource Server JWT), Flyway (`V1`–`V9`), HikariCP, PostgreSQL JDBC Driver.
+- **Database:** PostgreSQL (compatible with local PostgreSQL and Neon hosted PostgreSQL).
+- **Frontend:** React 19, Vite 7, Tailwind CSS v4, Lucide Icons, native browser Fetch + WebSocket APIs.
+- **Desktop:** Java 17 Standard Edition (`javax.swing`, `java.awt`), packaged via Maven JAR plugin.
+- **Build Tooling:** Apache Maven 3.9+ (multi-module workspace), Node.js 22.12+ with npm.
+
+---
+
+## 6. System Architecture
+
+1. **Client Layer (`frontend/`):** React SPA communicating over stateless HTTPS/REST (`/api/v1/**`) with `Authorization: Bearer <token>` and `credentials: 'omit'`. Receives lightweight notifications (`READY` / `MARKET_UPDATED`) from `/api/v1/market/stream` to refresh account/market REST endpoints; periodic polling covers missed socket events.
+2. **Application Layer (`backend/`):** Enforces body limits, per-peer/per-account sliding-window rate limits, JWT claim validation, and CORS/WebSocket origin rules before delegating to transactional services that serialize account mutations with `PESSIMISTIC_WRITE` row locks (`paper_accounts` locked before `stock_quotes`).
+3. **Simulation & Analytics Schedulers (`backend/`):** Opt-in via `TRADEFLOW_SIMULATION_ENABLED=true`. Steps quotes at most once per `5` minutes within `±0.5%`, records `market_price_history` (retaining `7` days), evaluates `price_alerts` and up to `100` eligible conditional orders per cycle, and captures `5`-minute `portfolio_snapshots` buckets (retaining `30` days).
+4. **Database Layer (PostgreSQL):** Stores normalized schema tables managed exclusively via Flyway migrations (`V1`–`V9`) and validated at startup by Hibernate (`ddl-auto=validate`).
+5. **Desktop Runtime (`desktop/`):** Standalone desktop JVM process storing user state separately in local `.txt` files.
+
+---
+
+## 7. Project Folder Structure
+
+```text
+stock_rading_platform/
+├── backend/
+│   ├── src/main/java/com/tradeflow/
+│   │   ├── analytics/        # Analytics, CSV export, snapshots, RiskMetrics, BacktestEngine, indicators
+│   │   ├── config/           # WebSocket & market simulation schedulers
+│   │   ├── controller/       # Auth, market, price history, trading & error advice controllers
+│   │   ├── dto/              # Request & redacted response records
+│   │   ├── entity/           # JPA entities matching Flyway V1–V9
+│   │   ├── market/           # Per-IP bounded WebSocket broadcast handler
+│   │   ├── orders/           # Conditional order engine & scheduled processor
+│   │   ├── repository/       # Spring Data JPA repositories & row locks
+│   │   ├── security/         # JWT, SecurityFilterChain, ApiBudgetFilter, JsonBodyLimitFilter
+│   │   ├── service/          # TradingService, AuthService, MarketSimulationService, PriceHistoryService
+│   │   └── watchlist/        # Watchlist & price-alert services and rules
+│   ├── src/main/resources/
+│   │   ├── db/migration/     # Flyway SQL migrations V1 through V9
+│   │   └── application.properties
+│   ├── .dockerignore
+│   ├── .env.example
+│   ├── Dockerfile
+│   └── pom.xml
+├── desktop/
+│   ├── src/main/java/
+│   │   ├── controller/       # FileManager (atomic staging/rollback) & StockMarket
+│   │   ├── model/            # Stock, Portfolio, User, Transaction
+│   │   ├── view/             # Swing Dashboard & SplashScreen
+│   │   └── Main.java
+│   └── pom.xml
+├── frontend/
+│   ├── public/media/         # Auth artwork, backdrop photo, favicon, STUDIO-MEDIA-LICENSE.txt
+│   ├── src/
+│   │   ├── components/       # Workspace views, charts, landing tour, OrderTicket, Watchlist, etc.
+│   │   ├── hooks/            # Auth, market order idempotency, WebSocket stream, drawer, watchlist
+│   │   ├── pages/            # Landing, AuthPage, Workspace
+│   │   ├── services/         # REST client, response validators, WS reconnect manager
+│   │   ├── styles/           # Tailwind CSS v4 entry & theme tokens
+│   │   └── utils/            # BigInt paise formatters, chart adapters, research helpers
+│   ├── .env.example
+│   ├── index.html
+│   ├── package.json
+│   ├── package-lock.json
+│   ├── vercel.json
+│   └── vite.config.js
+├── scripts/
+│   ├── desktop.mjs           # Java Swing desktop JAR build/launch helper
+│   ├── dev.mjs               # Single-command backend + frontend startup orchestrator
+│   └── lib.mjs               # Shared prerequisite, env, port, and process helpers
+├── .gitignore
+├── package.json
+├── pom.xml
 └── README.md
 ```
 
-### Class Responsibilities
+---
 
-| Class | Role |
-|---|---|
-| `Stock` | Represents one listed company and its live price |
-| `Portfolio` | Tracks owned shares and invested amount |
-| `Transaction` | Stores a single buy or sell event |
-| `User` | Manages cash balance and trade operations |
-| `StockMarket` | Holds the predefined market and refreshes prices |
-| `FileManager` | Reads and writes `data/*.txt` files |
-| `Dashboard` | Swing UI for trading and portfolio views |
-| `SplashScreen` | Brief branded loading screen |
-| `Main` | Starts the application |
+## 8. Prerequisites
+
+- **Java Development Kit:** JDK 17 or newer (`java -version`)
+- **Apache Maven:** Maven 3.9+ (`mvn -version`)
+- **Node.js & npm:** Node.js 22.12+ and npm (`node -v`, `npm -v`)
+- **PostgreSQL:** PostgreSQL 16+ locally or a hosted Neon PostgreSQL project
 
 ---
 
-## How It Works
+## 9. Installation and Local Setup
 
-### Market Watch
-The dashboard shows five predefined stocks — Apple, Tesla, Google, Microsoft, and Amazon — in a table with symbol, company name, current price, and daily percentage change.
+1. Clone the repository and enter the project root:
 
-### Buying Stocks
-Select a stock, enter a quantity, and click **Buy**. The cost is deducted from your virtual balance (starting at ₹100,000), and the shares are added to your portfolio.
-
-### Selling Stocks
-Select a stock you own, enter a quantity, and click **Sell**. Proceeds are added back to your balance, and holdings are updated.
-
-### Portfolio
-The holdings table shows quantity owned, average buy price, current market price, and profit/loss for each stock.
-
-### Profit/Loss
-Profit/Loss is calculated as:
-
-```
-Current Portfolio Value − Invested Amount
-```
-
-Values are highlighted in green (profit), red (loss), or black (zero).
-
-### Transaction History
-Every buy and sell is recorded with type, symbol, quantity, price, total amount, and timestamp. The latest transaction appears at the top.
-
-### Refresh Prices
-Click **Refresh Prices** to randomly update market prices (simulated movement). Portfolio value and profit/loss recalculate automatically.
-
-### Data Persistence
-All data is saved to text files under the `data/` folder:
-
-- `stocks.txt` — market prices
-- `portfolio.txt` — balance and holdings
-- `transactions.txt` — trade history
-
-When running the JAR, the `data` folder is created next to `TradeFlow.jar` on first launch.
-
----
-
-## Installation
-
-### Option 1 — Build and Run with Maven / IntelliJ IDEA
-
-1. Clone the repository:
-   ```bash
+   ```powershell
    git clone https://github.com/ANIKETH915/CodeAlpha_stock_trading_platform.git
+   cd CodeAlpha_stock_trading_platform
    ```
-2. Build and run unit tests with Maven:
-   ```bash
-   mvn clean verify
-   ```
-3. Or open the project in **IntelliJ IDEA** by importing `pom.xml` (with `src/main/java` as the source root and `src/test/java` as the test source root) and run `Main.java`.
 
-### Option 2 — Run the Executable JAR
+2. Install frontend dependencies:
 
-1. Build the Maven JAR with `mvn clean verify` to generate `target/TradeFlow.jar` (the newly generated Maven build):
-   ```bash
-   java -jar target/TradeFlow.jar
+   ```powershell
+   npm --prefix frontend ci
    ```
-2. The root `TradeFlow.jar` is preserved as the legacy build:
-   ```bash
-   java -jar TradeFlow.jar
+
+3. Create your private backend runtime configuration from [backend/.env.example](backend/.env.example):
+
+   ```powershell
+   Copy-Item backend/.env.example backend/.env
    ```
-3. Requires **Java 17+** installed on your system.
+
+   Update `TRADEFLOW_DB_URL` (for Neon, include `?sslmode=verify-full&channelBinding=require&sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory` as shown in [backend/.env.example](backend/.env.example)), `TRADEFLOW_DB_USER`, `TRADEFLOW_DB_PASSWORD`, and generate a random 32+ byte Base64 `TRADEFLOW_JWT_SECRET`. Keep `backend/.env` private and untracked.
+
+4. Start both the Spring Boot backend and React frontend with one command from the project root:
+
+   ```powershell
+   npm run dev
+   ```
+
+   `scripts/dev.mjs` validates Java 17+, Apache Maven, frontend dependencies, required env variables, port availability (`8080` and `5173`), and PostgreSQL reachability, builds `backend/target/tradeflow-backend.jar` if missing or stale, waits for `/actuator/health` (`UP`), and starts Vite at `http://localhost:5173`. Press `Ctrl+C` to stop both services cleanly.
+
+5. Optional full build check (`desktop`, `backend`, and `frontend` production bundle):
+
+   ```powershell
+   npm run build
+   ```
 
 ---
 
-## Screenshots
+## 10. Environment Variables
 
-## Dashboard
+Never commit private `.env` files, database passwords, or JWT signing keys to Git. Reference [backend/.env.example](backend/.env.example) and [frontend/.env.example](frontend/.env.example).
 
-![Dashboard](screenshots/dashboard.png)
+### Backend (`backend/.env.example`)
 
-## Market Watch
+| Variable | Required | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `TRADEFLOW_DB_URL` | Yes | — | PostgreSQL JDBC URL (`jdbc:postgresql://localhost:5432/tradeflow` locally, or `jdbc:postgresql://<neon-host>/<database>?sslmode=verify-full&channelBinding=require&sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory` for Neon) |
+| `TRADEFLOW_DB_USER` | Yes | — | Database role with schema ownership / Flyway DDL privileges |
+| `TRADEFLOW_DB_PASSWORD` | Yes | — | Database password |
+| `TRADEFLOW_JWT_SECRET` | Yes | — | Base64-encoded random HMAC-SHA256 secret (`>= 32` decoded bytes), kept stable across restarts |
+| `PORT` | No | `8080` | HTTP server port |
+| `TRADEFLOW_SIMULATION_ENABLED` | No | `false` | Set to `true` on **one** backend instance to advance quotes, alerts, conditional orders, and portfolio snapshots |
+| `TRADEFLOW_API_ALLOWED_ORIGINS` | No | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated CORS origins (exact scheme + host + optional port; **no trailing slash**) |
+| `TRADEFLOW_MARKET_ALLOWED_ORIGINS` | No | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated WebSocket origins (**no trailing slash**) |
+| `TRADEFLOW_FORWARD_HEADERS_STRATEGY` | No | `none` | Keep `none` when directly exposed; set `native` only behind a single trusted reverse proxy |
+| `TRADEFLOW_DB_MAX_POOL` | No | `5` | HikariCP maximum pool size |
+| `TRADEFLOW_DB_MIN_IDLE` | No | `1` | HikariCP minimum idle connections |
+| `TRADEFLOW_API_MAX_JSON_BYTES` | No | `16384` | Maximum JSON command body size in bytes |
 
-![Market](screenshots/market.png)
+### Frontend (`frontend/.env.example`)
 
-## Portfolio
-
-![Portfolio](screenshots/portfolio.png)
-
-## Buy Operation
-
-![Buy](screenshots/buy.png)
-
-## Sell Operation
-
-![Sell](screenshots/sell.png)
-
-## Transactions
-
-![Transactions](screenshots/transactions.png)
-
----
-
-## Future Improvements
-
-- Live Stock API
-- User Authentication
-- Database Support
-- Graph Visualization
+| Variable | Required | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `VITE_API_BASE_URL` | No | Same-origin `/api/v1` | Hosted backend origin (`https://<backend-host>`, no trailing slash) for split hosting |
+| `VITE_MARKET_SOCKET_URL` | No | Auto-derived in dev/same-origin | Full `wss://<backend-host>/api/v1/market/stream` URL when backend sits on another origin |
+| `VITE_API_TIMEOUT_MS` | No | `10000` | Standard REST deadline (`1`–`120000` ms) |
+| `VITE_RESEARCH_TIMEOUT_MS` | No | `30000` | Strategy backtest / risk deadline (`1`–`120000` ms) |
 
 ---
 
-## Author
+## 11. PostgreSQL Configuration
 
-**Aniketh Bhat**
-
-GitHub: [ANIKETH915](https://github.com/ANIKETH915)
+- Create an empty dedicated database (e.g., `tradeflow`) and role permitted to create tables and apply Flyway migrations (`V1`–`V9`).
+- Flyway executes `V1`–`V9` automatically on startup (`spring.flyway.clean-disabled=true`), seeding the initial 5 stocks (`stock_quotes`), creating tables (`traders`, `paper_accounts`, `holdings`, `paper_trades`, `market_price_history`, `watchlists`, `price_alerts`, `conditional_orders`, `portfolio_snapshots`), row-level `CHECK` constraints, and trade idempotency indexes.
+- Hibernate is locked to `spring.jpa.hibernate.ddl-auto=validate` and `open-in-view=false`; never manually alter applied Flyway migration files.
+- For **Neon** (both local development and Render production), disable connection pooling on migration/DDL roles and use a direct connection configured with `jdbc:postgresql://<neon-host>/<database>?sslmode=verify-full&channelBinding=require&sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory`. This enforces TLS certificate and hostname verification, channel binding, and PostgreSQL's `DefaultJavaSSLFactory` backed by Java's default `cacerts` trust store, while keeping Hikari pool sizes conservative (`5` max / `1` min idle) to fit serverless limits.
 
 ---
 
-## License
+## 12. Backend Startup (Standalone)
 
-This project is created for educational / college submission purposes.
+When starting only the backend (with required variables set in `backend/.env` or exported in your shell):
+
+```powershell
+npm run backend
+```
+
+Or run the packaged JAR directly with variables exported in your environment:
+
+```powershell
+java -jar backend/target/tradeflow-backend.jar
+```
+
+Verify readiness once Flyway completes:
+
+- `GET http://localhost:8080/actuator/health` -> `{"status":"UP"}`
+- `GET http://localhost:8080/api/v1/status`
+- `GET http://localhost:8080/api/v1/market/stocks`
+
+---
+
+## 13. Frontend Startup (Standalone)
+
+From the repository root (or `cd frontend && npm run dev`):
+
+```powershell
+npm run frontend
+```
+
+Open `http://localhost:5173`. Vite's local dev server automatically proxies `/api` requests to `http://127.0.0.1:8080` (configurable via `VITE_DEV_PROXY_TARGET`), while WebSocket market invalidations connect directly to `/api/v1/market/stream`.
+
+---
+
+## 14. Desktop Application Startup
+
+From the repository root:
+
+```powershell
+npm run desktop
+```
+
+`scripts/desktop.mjs` verifies Java 17+, builds `desktop/target/TradeFlow.jar` via Maven if missing or stale, and launches the Swing simulator directly. (Use `npm run desktop:build` to force a fresh JAR rebuild.) To retain desktop portfolios permanently across `mvn clean`, copy `desktop/target/TradeFlow.jar` into a dedicated folder alongside its `data/` directory.
+
+---
+
+## 15. Security Architecture
+
+- **Password & Identity Protection:** Passwords require `12`–`72` characters (max `72` UTF-8 bytes) and are hashed with `BCryptPasswordEncoder(12)`. Unknown logins trigger a dummy BCrypt check; valid registrations return uniform `HTTP 202` responses without exposing email existence.
+- **JWT Session Model:** Tokens use HS256 with `iss="tradeflow"`, `aud="tradeflow-api"`, UUID `sub` + `jti`, and a `900`-second lifetime. The React client retains JWTs in memory only (`credentials: 'omit'`, never stored in browser storage); `401` responses trigger automatic session sign-out.
+- **API & Rate-Limit Controls:** Fixed `60`-second process-local limits cap peers at `300` API requests, `30` logins, and `30` registrations, and cap authenticated accounts at `60` trade/conditional-order mutations and `12` backtests (`20,000`-key cap, `HTTP 429` + `Retry-After: 60`). JSON command payloads fail at `16,384` bytes (`HTTP 413`).
+- **Headers, CORS & Error Hygiene:** API responses enforce `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'; base-uri 'none'`, `Referrer-Policy: no-referrer`, and `Cache-Control: no-store` on authenticated/error payloads. Stack traces and internal error details are suppressed (`server.error.include-*=never`).
+- **WebSocket & CSV Safeguards:** Market WebSockets accept read-only traffic only (`8` max connections per IP, `64` global max, `256`-byte frame limit, `45`-second heartbeat ping). CSV exports neutralize spreadsheet formula prefixes (`=`, `+`, `-`, `@`).
+- **Trading & Idempotency Safety:** Market buys/sells require `Idempotency-Key` (`UUID`) stored in PostgreSQL under the account lock, matching `(symbol, side, quantity)` on replay and exposing `GET /api/v1/trades/receipts/{key}` for uncertain outcome recovery. Conditional orders use matching client UUID deduplication.
+
+---
+
+## 16. Deployment Overview
+
+TradeFlow is structured for a split cloud deployment using **Vercel** (frontend), **Render** (backend), and **Neon** (PostgreSQL):
+
+1. **Neon PostgreSQL:** Provision a dedicated database and configure its direct TLS JDBC string using placeholder credentials/hostnames replaced at runtime: `jdbc:postgresql://<neon-host>/<database>?sslmode=verify-full&channelBinding=require&sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory`.
+2. **Render Web Service (`backend/`):** Set Render Root Directory to `backend/` (uses [backend/Dockerfile](backend/Dockerfile) with Eclipse Temurin Java 17 Alpine and health check `/actuator/health`). Configure `TRADEFLOW_DB_URL` with the verified `?sslmode=verify-full&channelBinding=require&sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory` JDBC URL, `TRADEFLOW_DB_USER`, `TRADEFLOW_DB_PASSWORD`, a stable `TRADEFLOW_JWT_SECRET`, `TRADEFLOW_SIMULATION_ENABLED=true` (single instance), `TRADEFLOW_FORWARD_HEADERS_STRATEGY=native` (only behind Render's proxy so rate limits stay per client), and `TRADEFLOW_API_ALLOWED_ORIGINS` / `TRADEFLOW_MARKET_ALLOWED_ORIGINS` set to your exact HTTPS Vercel origin without trailing slashes.
+3. **Vercel Frontend (`frontend/`):** Set Vercel Root Directory to `frontend/`. [frontend/vercel.json](frontend/vercel.json) provides SPA fallback rewrites and security headers. Set `VITE_API_BASE_URL` to your HTTPS Render backend origin and `VITE_MARKET_SOCKET_URL` to `wss://<render-host>/api/v1/market/stream`.
+4. Ensure both Render and Vercel enforce HTTPS/WSS. Note that free/sleeping hosting tiers pause the backend scheduler when idle.
+
+---
+
+## 17. Educational Simulation Disclaimer
+
+- TradeFlow is strictly an educational paper-trading simulator; no real money, deposits, withdrawals, taxes, brokerage fees, margin, short selling, slippage, or partial fills exist.
+- Live simulated market ticks, historical candles, triggered price alerts, conditional order fills (`LIMIT_BUY`, `LIMIT_SELL`, `STOP_LOSS`), and periodic portfolio snapshots **only execute while the Spring Boot backend is running with `TRADEFLOW_SIMULATION_ENABLED=true`**.
+- Historical charts display recorded intervals accurately without synthetic backfill; periods when the backend was offline appear as genuine time gaps. Analytics and backtests reflect past recorded simulated observations and do not predict future returns.
+
+---
+
+## 18. Author Information
+
+- **Author:** Aniketh Bhat ([ANIKETH915](https://github.com/ANIKETH915))
+- **Repository:** `ANIKETH915/CodeAlpha_stock_trading_platform`
+
+---
+
+## 19. License Information
+
+No root license file is included in this repository at this time. Attribution for bundled architectural backdrop photography and illustrative artwork is provided in [frontend/public/media/STUDIO-MEDIA-LICENSE.txt](frontend/public/media/STUDIO-MEDIA-LICENSE.txt).

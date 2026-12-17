@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Locale;
 import java.util.Objects;
 
 /**
@@ -121,7 +122,11 @@ public class Transaction {
         if (symbol == null || symbol.isBlank()) {
             throw new IllegalArgumentException("Stock symbol cannot be null or blank.");
         }
-        return symbol.trim();
+        String trimmed = symbol.trim().toUpperCase(Locale.ROOT);
+        if (trimmed.indexOf('|') >= 0 || trimmed.indexOf('\n') >= 0 || trimmed.indexOf('\r') >= 0) {
+            throw new IllegalArgumentException("Stock symbol cannot contain '|', '\\n', or '\\r'.");
+        }
+        return trimmed;
     }
 
     private static int validateQuantity(int quantity) {

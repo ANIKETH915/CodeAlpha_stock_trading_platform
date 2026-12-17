@@ -25,6 +25,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
 import java.util.HashMap;
+import java.util.Objects;
 
 /**
  * Premium redesigned Dashboard for TradeFlow (Stock Trading Simulator).
@@ -35,6 +36,8 @@ import java.util.HashMap;
 public class Dashboard extends JFrame {
 
     // ---- Constants ----
+    private static final DateTimeFormatter MONEY_CLOCK_FMT =
+            DateTimeFormatter.ofPattern("dd MMM yyyy, hh:mm:ss a");
     private static final DecimalFormat MONEY_FMT = new DecimalFormat("#,##0.00");
     private static final DecimalFormat PCT_FMT = new DecimalFormat("+0.00%;-0.00%");
     private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("hh:mm:ss a");
@@ -125,6 +128,12 @@ public class Dashboard extends JFrame {
     private JLabel statusRefreshLabel;
     private JLabel statusSelectedLabel;
     private JLabel statusPortfolioValueLabel;
+    private PulsingBadge statusBadge;
+    private Timer headerClockTimer;
+    private RoundedButton q5Btn;
+    private RoundedButton q10Btn;
+    private RoundedButton q50Btn;
+    private RoundedButton maxBtn;
 
     private String lastRefreshTime = "—";
     private final Map<JTable, Integer> hoveredTableRows = new HashMap<>();
@@ -156,6 +165,12 @@ public class Dashboard extends JFrame {
             @Override
             public void windowClosing(java.awt.event.WindowEvent e) {
                 persistData();
+                stopTimers();
+            }
+
+            @Override
+            public void windowClosed(java.awt.event.WindowEvent e) {
+                stopTimers();
             }
         });
 
@@ -245,6 +260,8 @@ public class Dashboard extends JFrame {
         subtitleLabel = new JLabel("Stock Trading Simulator");
         subtitleLabel.setFont(FONT_SUBTITLE);
         subtitleLabel.setForeground(textMuted);
+        subtitleLabel.putClientProperty("tf.role", "muted");
+        titleLabel.putClientProperty("tf.role", "title");
 
         textBrand.add(titleLabel);
         textBrand.add(subtitleLabel);
@@ -257,16 +274,17 @@ public class Dashboard extends JFrame {
         rightPanel.setOpaque(false);
 
         // Market Status Pulsing Badge
-        PulsingBadge statusBadge = new PulsingBadge();
+        statusBadge = new PulsingBadge();
 
         // Date and Time
         timeLabel = new JLabel("—");
         timeLabel.setFont(FONT_BODY);
         timeLabel.setForeground(textMuted);
-        Timer timer = new Timer(1000, e -> {
-            timeLabel.setText(LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd MMM yyyy, hh:mm:ss a")));
+        timeLabel.putClientProperty("tf.role", "muted");
+        headerClockTimer = new Timer(1000, e -> {
+            timeLabel.setText(LocalDateTime.now().format(MONEY_CLOCK_FMT));
         });
-        timer.start();
+        headerClockTimer.start();
 
         // User Avatar and Name
         JPanel userBadge = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
@@ -307,18 +325,22 @@ public class Dashboard extends JFrame {
 
         IconButton refreshBtn = new IconButton(IconType.REFRESH);
         refreshBtn.setToolTipText("Refresh Market Prices");
+        refreshBtn.getAccessibleContext().setAccessibleName("Refresh Market Prices");
         refreshBtn.addActionListener(e -> onRefresh());
 
         IconButton themeToggleBtn = new IconButton(IconType.SUN);
         themeToggleBtn.setToolTipText("Toggle Light/Dark Theme");
+        themeToggleBtn.getAccessibleContext().setAccessibleName("Toggle Light/Dark Theme");
         themeToggleBtn.addActionListener(e -> toggleTheme());
 
         IconButton settingsBtn = new IconButton(IconType.GEAR);
         settingsBtn.setToolTipText("Open Simulator Settings");
+        settingsBtn.getAccessibleContext().setAccessibleName("Open Simulator Settings");
         settingsBtn.addActionListener(e -> openSettingsDialog());
 
         IconButton notifyBtn = new IconButton(IconType.BELL);
         notifyBtn.setToolTipText("Notifications & Logs");
+        notifyBtn.getAccessibleContext().setAccessibleName("Notifications & Logs");
         notifyBtn.addActionListener(e -> openNotificationDialog());
 
         actionControls.add(refreshBtn);
@@ -326,13 +348,6 @@ public class Dashboard extends JFrame {
         actionControls.add(settingsBtn);
         actionControls.add(notifyBtn);
 
-        // Layout centering
-        JPanel rightCenter = new JPanel(new GridBagLayout());
-        rightCenter.setOpaque(false);
-        GridBagConstraints gbc = new GridBagConstraints();
-        gbc.insets = new Insets(0, 0, 0, 0);
-        gbc.anchor = GridBagConstraints.CENTER;
-        
         rightPanel.add(statusBadge);
         rightPanel.add(timeLabel);
         rightPanel.add(userBadge);
@@ -455,6 +470,7 @@ public class Dashboard extends JFrame {
         JLabel titleLabel = new JLabel(title);
         titleLabel.setFont(FONT_CARD_TITLE);
         titleLabel.setForeground(textMuted);
+        titleLabel.putClientProperty("tf.role", "muted");
 
         top.add(badge, BorderLayout.WEST);
         top.add(titleLabel, BorderLayout.CENTER);
@@ -472,6 +488,7 @@ public class Dashboard extends JFrame {
         JLabel descLabel = new JLabel(descText);
         descLabel.setFont(new Font("Segoe UI", Font.PLAIN, 10));
         descLabel.setForeground(textMuted);
+        descLabel.putClientProperty("tf.role", "muted");
 
         bottomPanel.add(descLabel, BorderLayout.WEST);
         bottomPanel.add(trendBadge, BorderLayout.EAST);
@@ -535,6 +552,7 @@ public class Dashboard extends JFrame {
         orderStockName = new JLabel("Choose from Market Watch");
         orderStockName.setFont(FONT_CARD_TITLE);
         orderStockName.setForeground(textMuted);
+        orderStockName.putClientProperty("tf.role", "muted");
 
         symbolPane.add(orderStockSymbol);
         symbolPane.add(orderStockName);
@@ -542,6 +560,7 @@ public class Dashboard extends JFrame {
         orderStockPrice = new JLabel("₹0.00");
         orderStockPrice.setFont(FONT_VALUE);
         orderStockPrice.setForeground(textMuted);
+        orderStockPrice.putClientProperty("tf.role", "semantic");
         orderStockPrice.setHorizontalAlignment(SwingConstants.RIGHT);
 
         selectedPanel.add(symbolPane, BorderLayout.WEST);
@@ -560,6 +579,7 @@ public class Dashboard extends JFrame {
         qtyLabel.setForeground(textDark);
 
         quantityField = new JTextField();
+        qtyLabel.setLabelFor(quantityField);
         quantityField.setFont(new Font("Segoe UI", Font.BOLD, 14));
         quantityField.setPreferredSize(new Dimension(80, 34));
         quantityField.setBackground(isDarkMode ? new Color(22, 28, 46) : Color.WHITE);
@@ -591,32 +611,29 @@ public class Dashboard extends JFrame {
         JPanel quickQty = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
         quickQty.setOpaque(false);
 
-        RoundedButton q5 = new RoundedButton("+5", selectionBg);
-        q5.setPreferredSize(new Dimension(34, 26));
-        q5.setFont(new Font("Segoe UI", Font.BOLD, 10));
-        q5.setForeground(textDark);
-        q5.addActionListener(e -> addQuantity(5));
+        q5Btn = new RoundedButton("+5", selectionBg, textDark);
+        q5Btn.setPreferredSize(new Dimension(34, 26));
+        q5Btn.setFont(new Font("Segoe UI", Font.BOLD, 10));
+        q5Btn.addActionListener(e -> addQuantity(5));
 
-        RoundedButton q10 = new RoundedButton("+10", selectionBg);
-        q10.setPreferredSize(new Dimension(40, 26));
-        q10.setFont(new Font("Segoe UI", Font.BOLD, 10));
-        q10.setForeground(textDark);
-        q10.addActionListener(e -> addQuantity(10));
+        q10Btn = new RoundedButton("+10", selectionBg, textDark);
+        q10Btn.setPreferredSize(new Dimension(40, 26));
+        q10Btn.setFont(new Font("Segoe UI", Font.BOLD, 10));
+        q10Btn.addActionListener(e -> addQuantity(10));
 
-        RoundedButton q50 = new RoundedButton("+50", selectionBg);
-        q50.setPreferredSize(new Dimension(40, 26));
-        q50.setFont(new Font("Segoe UI", Font.BOLD, 10));
-        q50.setForeground(textDark);
-        q50.addActionListener(e -> addQuantity(50));
+        q50Btn = new RoundedButton("+50", selectionBg, textDark);
+        q50Btn.setPreferredSize(new Dimension(40, 26));
+        q50Btn.setFont(new Font("Segoe UI", Font.BOLD, 10));
+        q50Btn.addActionListener(e -> addQuantity(50));
 
-        RoundedButton maxBtn = new RoundedButton("MAX", accentBlue);
+        maxBtn = new RoundedButton("MAX", accentBlue);
         maxBtn.setPreferredSize(new Dimension(46, 26));
         maxBtn.setFont(new Font("Segoe UI", Font.BOLD, 10));
         maxBtn.addActionListener(e -> fillMaxQuantity());
 
-        quickQty.add(q5);
-        quickQty.add(q10);
-        quickQty.add(q50);
+        quickQty.add(q5Btn);
+        quickQty.add(q10Btn);
+        quickQty.add(q50Btn);
         quickQty.add(maxBtn);
 
         inputsPanel.add(qtyLabel, BorderLayout.WEST);
@@ -634,10 +651,12 @@ public class Dashboard extends JFrame {
         estimateLabel = new JLabel("Est. Value: ₹0.00");
         estimateLabel.setFont(FONT_BODY);
         estimateLabel.setForeground(textMuted);
+        estimateLabel.putClientProperty("tf.role", "muted");
 
         errorLabel = new JLabel("");
         errorLabel.setFont(FONT_BOLD);
         errorLabel.setForeground(textBearish);
+        errorLabel.putClientProperty("tf.role", "semantic");
 
         estimates.add(estimateLabel, BorderLayout.WEST);
         estimates.add(errorLabel, BorderLayout.EAST);
@@ -665,53 +684,15 @@ public class Dashboard extends JFrame {
 
         // Listeners for inputs
         quantityField.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
-            private void updateEstimate() {
-                SwingUtilities.invokeLater(() -> {
-                    Stock stock = getSelectedStock();
-                    if (stock == null) {
-                        estimateLabel.setText("Est. Value: ₹0.00");
-                        errorLabel.setText("");
-                        return;
-                    }
-                    String txt = quantityField.getText().trim();
-                    if (txt.isEmpty()) {
-                        estimateLabel.setText("Est. Value: ₹0.00");
-                        errorLabel.setText("");
-                        return;
-                    }
-                    if (!txt.matches("\\d+")) {
-                        estimateLabel.setText("Est. Value: —");
-                        errorLabel.setText("Invalid quantity");
-                        return;
-                    }
-                    try {
-                        int qty = Integer.parseInt(txt);
-                        if (qty <= 0) {
-                            estimateLabel.setText("Est. Value: —");
-                            errorLabel.setText("Must be > 0");
-                            return;
-                        }
-                        BigDecimal unitPrice = toMoney(stock.getCurrentPrice());
-                        BigDecimal est = unitPrice.multiply(BigDecimal.valueOf(qty))
-                                .setScale(2, RoundingMode.HALF_UP);
-                        BigDecimal availableBalance = toMoney(user.getBalance());
-                        estimateLabel.setText("Est. Value: ₹" + MONEY_FMT.format(est));
-
-                        if (est.compareTo(availableBalance) > 0) {
-                            errorLabel.setText("Exceeds cash balance");
-                        } else {
-                            errorLabel.setText("");
-                        }
-                    } catch (NumberFormatException ex) {
-                        estimateLabel.setText("Est. Value: —");
-                        errorLabel.setText("Over limit");
-                    }
-                });
+            @Override public void insertUpdate(javax.swing.event.DocumentEvent e) {
+                SwingUtilities.invokeLater(Dashboard.this::refreshOrderEstimate);
             }
-
-            @Override public void insertUpdate(javax.swing.event.DocumentEvent e) { updateEstimate(); }
-            @Override public void removeUpdate(javax.swing.event.DocumentEvent e) { updateEstimate(); }
-            @Override public void changedUpdate(javax.swing.event.DocumentEvent e) { updateEstimate(); }
+            @Override public void removeUpdate(javax.swing.event.DocumentEvent e) {
+                SwingUtilities.invokeLater(Dashboard.this::refreshOrderEstimate);
+            }
+            @Override public void changedUpdate(javax.swing.event.DocumentEvent e) {
+                SwingUtilities.invokeLater(Dashboard.this::refreshOrderEstimate);
+            }
         });
 
         marketTable.getSelectionModel().addListSelectionListener(e -> {
@@ -783,13 +764,15 @@ public class Dashboard extends JFrame {
         JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 20, 0));
         right.setOpaque(false);
 
-        statusPortfolioValueLabel = statusLabel("Portfolio Value: ₹0.00");
+        statusPortfolioValueLabel = statusLabel("Net Worth: ₹0.00 (Cash + Stocks)");
         statusPortfolioValueLabel.setFont(FONT_BOLD);
         statusPortfolioValueLabel.setForeground(accentTeal);
+        statusPortfolioValueLabel.putClientProperty("tf.role", "teal");
 
-        JLabel versionLabel = statusLabel("v1.2.0-PRO");
+        JLabel versionLabel = statusLabel("v2.0");
         versionLabel.setFont(new Font("Segoe UI", Font.BOLD, 10));
         versionLabel.setForeground(textMuted);
+        versionLabel.putClientProperty("tf.role", "muted");
 
         right.add(statusPortfolioValueLabel);
         right.add(versionLabel);
@@ -803,7 +786,17 @@ public class Dashboard extends JFrame {
         JLabel label = new JLabel(text);
         label.setFont(FONT_STATUS);
         label.setForeground(textMuted);
+        label.putClientProperty("tf.role", "muted");
         return label;
+    }
+
+    private void stopTimers() {
+        if (headerClockTimer != null) {
+            headerClockTimer.stop();
+        }
+        if (statusBadge != null) {
+            statusBadge.stop();
+        }
     }
 
     // =========================================================================
@@ -811,12 +804,25 @@ public class Dashboard extends JFrame {
     // =========================================================================
 
     private void addQuantity(int amount) {
-        String txt = quantityField.getText().trim();
-        int current = 0;
-        if (!txt.isEmpty() && txt.matches("\\d+")) {
-            current = Integer.parseInt(txt);
+        if (getSelectedStock() == null) {
+            return;
         }
-        quantityField.setText(String.valueOf(current + amount));
+        String txt = quantityField.getText().trim();
+        long current = 0L;
+        if (!txt.isEmpty()) {
+            if (!txt.matches("\\d+")) {
+                errorLabel.setText("Invalid quantity");
+                return;
+            }
+            try {
+                current = Long.parseLong(txt);
+            } catch (NumberFormatException ex) {
+                quantityField.setText(String.valueOf(Integer.MAX_VALUE));
+                return;
+            }
+        }
+        long next = Math.min((long) Integer.MAX_VALUE, current + amount);
+        quantityField.setText(String.valueOf(next));
     }
 
     private void fillMaxQuantity() {
@@ -908,28 +914,36 @@ public class Dashboard extends JFrame {
             ));
         }
 
+        for (RoundedButton btn : new RoundedButton[]{q5Btn, q10Btn, q50Btn}) {
+            if (btn != null) {
+                btn.setPalette(selectionBg, textDark);
+            }
+        }
+
         updateLabelColors(getContentPane());
     }
 
     private void updateLabelColors(Component comp) {
-        if (comp instanceof JLabel) {
-            JLabel lbl = (JLabel) comp;
-            if (lbl.getForeground() != textBullish && lbl.getForeground() != textBearish) {
-                if (lbl.getParent() instanceof RoundedCard) {
-                    if (lbl.getFont().getSize() > 14) {
-                        lbl.setForeground(textDark);
-                    } else {
-                        lbl.setForeground(textMuted);
-                    }
-                } else if (lbl.getParent() != null && lbl.getParent().getParent() instanceof RoundedCard) {
-                    // Check nested labels inside Card structures
-                    lbl.setForeground(textDark);
-                } else {
-                    lbl.setForeground(textDark);
-                }
+        if (comp instanceof TrendBadge) {
+            return;
+        }
+        if (comp instanceof JLabel lbl) {
+            Object role = lbl.getClientProperty("tf.role");
+            if ("semantic".equals(role)) {
+                return;
             }
-        } else if (comp instanceof Container) {
-            for (Component child : ((Container) comp).getComponents()) {
+            if ("muted".equals(role)) {
+                lbl.setForeground(textMuted);
+            } else if ("teal".equals(role)) {
+                lbl.setForeground(accentTeal);
+            } else if ("title".equals(role)) {
+                lbl.setForeground(isDarkMode ? Color.WHITE : textDark);
+            } else if (!Objects.equals(lbl.getForeground(), textBullish)
+                    && !Objects.equals(lbl.getForeground(), textBearish)) {
+                lbl.setForeground(textDark);
+            }
+        } else if (comp instanceof Container container) {
+            for (Component child : container.getComponents()) {
                 updateLabelColors(child);
             }
         }
@@ -940,7 +954,7 @@ public class Dashboard extends JFrame {
         panel.setBorder(new EmptyBorder(14, 14, 14, 14));
         panel.setBackground(panelBg);
 
-        JLabel nameLbl = new JLabel("Trader Name:");
+        JLabel nameLbl = new JLabel("Trader Profile (Read-Only):");
         nameLbl.setFont(FONT_BOLD);
         nameLbl.setForeground(textDark);
         JTextField nameField = new JTextField(user.getName());
@@ -958,7 +972,7 @@ public class Dashboard extends JFrame {
         JLabel resetLbl = new JLabel("Reset Simulator:");
         resetLbl.setFont(FONT_BOLD);
         resetLbl.setForeground(textDark);
-        
+
         RoundedButton resetBtn = new RoundedButton("RESET DATA", textBearish);
         resetBtn.addActionListener(e -> {
             int confirm = JOptionPane.showConfirmDialog(panel,
@@ -968,7 +982,7 @@ public class Dashboard extends JFrame {
                 user.resetTradingAccount();
                 persistData();
                 refreshAllViews();
-                JOptionPane.showMessageDialog(panel, "Simulator database reset successfully.", "Reset Done", JOptionPane.INFORMATION_MESSAGE);
+                JOptionPane.showMessageDialog(panel, "Local simulator data reset successfully.", "Reset Done", JOptionPane.INFORMATION_MESSAGE);
             }
         });
 
@@ -979,10 +993,16 @@ public class Dashboard extends JFrame {
         panel.add(resetLbl);
         panel.add(resetBtn);
 
-        int result = JOptionPane.showConfirmDialog(this, panel, "System Settings", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
-        if (result == JOptionPane.OK_OPTION) {
-            // Read-only model: user name is final in User model. No updates to persist.
-        }
+        JOptionPane.showOptionDialog(
+                this,
+                panel,
+                "System Settings",
+                JOptionPane.DEFAULT_OPTION,
+                JOptionPane.PLAIN_MESSAGE,
+                null,
+                new Object[]{"Close"},
+                "Close"
+        );
     }
 
     private void openNotificationDialog() {
@@ -1033,7 +1053,7 @@ public class Dashboard extends JFrame {
     private void onBuy() {
         Stock stock = getSelectedStock();
         if (stock == null) {
-            showError("Please select a stock from the watchlist before buying.");
+            showError("Please select a stock from Market Watch before buying.");
             return;
         }
 
@@ -1078,7 +1098,7 @@ public class Dashboard extends JFrame {
     private void onSell() {
         Stock stock = getSelectedStock();
         if (stock == null) {
-            showError("Please select a stock from the watchlist before selling.");
+            showError("Please select a stock from Market Watch before selling.");
             return;
         }
 
@@ -1182,20 +1202,31 @@ public class Dashboard extends JFrame {
     }
 
     private double getTodaysProfit() {
-        double total = 0.0;
+        BigDecimal total = BigDecimal.ZERO;
         Portfolio portfolio = user.getPortfolio();
         for (Map.Entry<String, Integer> entry : portfolio.getHoldings().entrySet()) {
             String symbol = entry.getKey();
             int qty = entry.getValue();
             Stock stock = market.getStockBySymbol(symbol);
             if (stock != null) {
-                double current = stock.getCurrentPrice();
+                BigDecimal current = stock.getPriceDecimal();
                 double changePct = stock.getDailyChangePercent();
-                double oldPrice = current / (1.0 + changePct / 100.0);
-                total += (current - oldPrice) * qty;
+                double denom = 1.0 + changePct / 100.0;
+                if (denom > 0.0 && Double.isFinite(denom)) {
+                    BigDecimal oldPrice = current.divide(BigDecimal.valueOf(denom), 6, RoundingMode.HALF_UP);
+                    total = total.add(current.subtract(oldPrice).multiply(BigDecimal.valueOf(qty)));
+                }
             }
         }
-        return total;
+        return total.setScale(2, RoundingMode.HALF_UP).doubleValue();
+    }
+
+    private static String formatSignedInr(double amount) {
+        if (Math.abs(amount) < 0.005) {
+            return "₹0.00";
+        }
+        String formatted = MONEY_FMT.format(Math.abs(amount));
+        return amount > 0 ? "+₹" + formatted : "-₹" + formatted;
     }
 
     private void refreshSummary() {
@@ -1213,27 +1244,19 @@ public class Dashboard extends JFrame {
         currentValueLabel.setText("₹" + MONEY_FMT.format(currentValue));
 
         // Total P/L format
+        profitLossLabel.setText(formatSignedInr(profitLoss));
         if (Math.abs(profitLoss) < 0.005) {
-            profitLossLabel.setText("₹0.00");
             profitLossLabel.setForeground(textDark);
-        } else if (profitLoss > 0) {
-            profitLossLabel.setText("+₹" + MONEY_FMT.format(profitLoss));
-            profitLossLabel.setForeground(textBullish);
         } else {
-            profitLossLabel.setText("₹" + MONEY_FMT.format(profitLoss));
-            profitLossLabel.setForeground(textBearish);
+            profitLossLabel.setForeground(profitLoss > 0 ? textBullish : textBearish);
         }
 
         // Today's Profit format
+        todayProfitLabel.setText(formatSignedInr(todayProfit));
         if (Math.abs(todayProfit) < 0.005) {
-            todayProfitLabel.setText("₹0.00");
             todayProfitLabel.setForeground(textDark);
-        } else if (todayProfit > 0) {
-            todayProfitLabel.setText("+₹" + MONEY_FMT.format(todayProfit));
-            todayProfitLabel.setForeground(textBullish);
         } else {
-            todayProfitLabel.setText("₹" + MONEY_FMT.format(todayProfit));
-            todayProfitLabel.setForeground(textBearish);
+            todayProfitLabel.setForeground(todayProfit > 0 ? textBullish : textBearish);
         }
 
         // Return % format
@@ -1256,10 +1279,10 @@ public class Dashboard extends JFrame {
         if (currentValueTrend != null && profitLossTrend != null) {
             if (invested > 0) {
                 double chg = (profitLoss / invested) * 100.0;
-                if (chg > 0) {
+                if (chg >= 0.005) {
                     currentValueTrend.setTrend(String.format("▲ %.2f%%", chg), true, false);
                     profitLossTrend.setTrend(String.format("▲ %.2f%%", chg), true, false);
-                } else if (chg < 0) {
+                } else if (chg <= -0.005) {
                     currentValueTrend.setTrend(String.format("▼ %.2f%%", Math.abs(chg)), false, false);
                     profitLossTrend.setTrend(String.format("▼ %.2f%%", Math.abs(chg)), false, false);
                 } else {
@@ -1275,9 +1298,9 @@ public class Dashboard extends JFrame {
             double prevValue = currentValue - todayProfit;
             if (prevValue > 0) {
                 double todayChg = (todayProfit / prevValue) * 100.0;
-                if (todayProfit > 0) {
+                if (todayProfit >= 0.005) {
                     todayProfitTrend.setTrend(String.format("▲ %.2f%%", todayChg), true, false);
-                } else if (todayProfit < 0) {
+                } else if (todayProfit <= -0.005) {
                     todayProfitTrend.setTrend(String.format("▼ %.2f%%", Math.abs(todayChg)), false, false);
                 } else {
                     todayProfitTrend.setTrend("0.00%", false, true);
@@ -1287,9 +1310,9 @@ public class Dashboard extends JFrame {
             }
         }
         if (returnPctTrend != null) {
-            if (returnPct > 0) {
+            if (returnPct >= 0.005) {
                 returnPctTrend.setTrend("▲ Bullish", true, false);
-            } else if (returnPct < 0) {
+            } else if (returnPct <= -0.005) {
                 returnPctTrend.setTrend("▼ Bearish", false, false);
             } else {
                 returnPctTrend.setTrend("Neutral", false, true);
@@ -1323,7 +1346,7 @@ public class Dashboard extends JFrame {
             int qty = entry.getValue();
             double avg = portfolio.getAveragePrice(symbol);
             double current = prices.getOrDefault(symbol, 0.0);
-            double pl = (current - avg) * qty;
+            double pl = portfolio.getHoldingProfitLossDecimal(symbol, current).doubleValue();
 
             Stock stock = market.getStockBySymbol(symbol);
             double dailyChange = stock != null ? stock.getDailyChangePercent() : 0.0;
@@ -1359,21 +1382,72 @@ public class Dashboard extends JFrame {
         }
     }
 
+    private void refreshOrderEstimate() {
+        Stock stock = getSelectedStock();
+        if (stock == null) {
+            estimateLabel.setText("Est. Value: ₹0.00");
+            errorLabel.setText("");
+            return;
+        }
+        String txt = quantityField.getText().trim();
+        if (txt.isEmpty()) {
+            estimateLabel.setText("Est. Value: ₹0.00");
+            errorLabel.setText("");
+            return;
+        }
+        if (!txt.matches("\\d+")) {
+            estimateLabel.setText("Est. Value: —");
+            errorLabel.setText("Invalid quantity");
+            return;
+        }
+        try {
+            int qty = Integer.parseInt(txt);
+            if (qty <= 0) {
+                estimateLabel.setText("Est. Value: —");
+                errorLabel.setText("Must be > 0");
+                return;
+            }
+            BigDecimal unitPrice = toMoney(stock.getCurrentPrice());
+            BigDecimal est = unitPrice.multiply(BigDecimal.valueOf(qty))
+                    .setScale(2, RoundingMode.HALF_UP);
+            BigDecimal availableBalance = user.getBalanceDecimal();
+            estimateLabel.setText("Est. Value: ₹" + MONEY_FMT.format(est));
+            int owned = user.getPortfolio().getQuantity(stock.getSymbol());
+            if (est.compareTo(availableBalance) > 0) {
+                if (owned > 0) {
+                    errorLabel.setText("Over cash (sell up to " + owned + ")");
+                } else {
+                    errorLabel.setText("Exceeds cash balance");
+                }
+            } else {
+                errorLabel.setText("");
+            }
+        } catch (NumberFormatException ex) {
+            estimateLabel.setText("Est. Value: —");
+            errorLabel.setText("Over limit");
+        }
+    }
+
     private void updateOrderPad() {
         if (orderStockSymbol == null) return;
         Stock stock = getSelectedStock();
-        if (stock == null) {
+        boolean hasSelection = stock != null;
+        quantityField.setEnabled(hasSelection);
+        for (RoundedButton btn : new RoundedButton[]{q5Btn, q10Btn, q50Btn, maxBtn}) {
+            if (btn != null) {
+                btn.setEnabled(hasSelection);
+            }
+        }
+        if (!hasSelection) {
             orderStockSymbol.setText("SELECT STOCK");
             orderStockName.setText("Choose from Market Watch");
             orderStockPrice.setText("₹0.00");
             orderStockPrice.setForeground(textMuted);
             estimateLabel.setText("Est. Value: ₹0.00");
             errorLabel.setText("");
-            quantityField.setEnabled(false);
             return;
         }
 
-        quantityField.setEnabled(true);
         orderStockSymbol.setText(stock.getSymbol());
         orderStockName.setText(stock.getCompany());
 
@@ -1383,20 +1457,7 @@ public class Dashboard extends JFrame {
         orderStockPrice.setText(String.format("₹%s (%s%.2f%%)", MONEY_FMT.format(price), trendStr, pct));
         orderStockPrice.setForeground(pct >= 0 ? textBullish : textBearish);
 
-        String txt = quantityField.getText().trim();
-        if (!txt.isEmpty() && txt.matches("\\d+")) {
-            int qty = Integer.parseInt(txt);
-            double est = price * qty;
-            estimateLabel.setText("Est. Value: ₹" + MONEY_FMT.format(est));
-            if (est > user.getBalance()) {
-                errorLabel.setText("Exceeds cash balance");
-            } else {
-                errorLabel.setText("");
-            }
-        } else {
-            estimateLabel.setText("Est. Value: ₹0.00");
-            errorLabel.setText("");
-        }
+        refreshOrderEstimate();
     }
 
 
@@ -1549,13 +1610,7 @@ public class Dashboard extends JFrame {
             double pl = 0;
             if (value instanceof Number) {
                 pl = ((Number) value).doubleValue();
-                if (Math.abs(pl) < 0.005) {
-                    value = "₹0.00";
-                } else if (pl > 0) {
-                    value = "+₹" + MONEY_FMT.format(pl);
-                } else {
-                    value = "₹" + MONEY_FMT.format(pl);
-                }
+                value = formatSignedInr(pl);
             }
             Component c = super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
             applyRowBackground(c, table, isSelected, row);
@@ -1723,7 +1778,7 @@ public class Dashboard extends JFrame {
     // =========================================================================
 
     private enum IconType {
-        WALLET, PORTFOLIO, CHART, TRANSACTION, CLOCK, PERCENT, GEAR, SUN, MOON, BELL, REFRESH
+        WALLET, PORTFOLIO, CHART, TRANSACTION, CLOCK, PERCENT, GEAR, SUN, BELL, REFRESH
     }
 
     private class VectorIcon implements Icon {
@@ -1896,6 +1951,10 @@ public class Dashboard extends JFrame {
             pulseTimer.start();
         }
 
+        void stop() {
+            pulseTimer.stop();
+        }
+
         @Override
         protected void paintComponent(Graphics g) {
             Graphics2D g2 = (Graphics2D) g.create();
@@ -1969,15 +2028,21 @@ public class Dashboard extends JFrame {
     }
 
     private class RoundedButton extends JButton {
-        private final Color baseColor;
+        private Color baseColor;
+        private Color activeForeground;
         private boolean hovered;
         private boolean pressed;
 
         RoundedButton(String text, Color baseColor) {
+            this(text, baseColor, Color.WHITE);
+        }
+
+        RoundedButton(String text, Color baseColor, Color activeForeground) {
             super(text);
             this.baseColor = baseColor;
+            this.activeForeground = activeForeground;
             setFont(FONT_BUTTON);
-            setForeground(Color.WHITE);
+            setForeground(activeForeground);
             setFocusPainted(false);
             setBorderPainted(false);
             setContentAreaFilled(false);
@@ -2013,6 +2078,13 @@ public class Dashboard extends JFrame {
             });
         }
 
+        void setPalette(Color baseColor, Color activeForeground) {
+            this.baseColor = baseColor;
+            this.activeForeground = activeForeground;
+            setForeground(activeForeground);
+            repaint();
+        }
+
         @Override
         protected void paintComponent(Graphics g) {
             Graphics2D g2 = (Graphics2D) g.create();
@@ -2023,7 +2095,7 @@ public class Dashboard extends JFrame {
                 fill = isDarkMode ? new Color(51, 65, 85) : new Color(203, 213, 225);
                 setForeground(isDarkMode ? new Color(100, 116, 139) : new Color(148, 163, 184));
             } else {
-                setForeground(Color.WHITE);
+                setForeground(activeForeground);
                 if (pressed) {
                     fill = baseColor.darker().darker();
                 } else if (hovered) {

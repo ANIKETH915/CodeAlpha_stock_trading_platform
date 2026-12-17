@@ -2,6 +2,7 @@ package model;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.Locale;
 
 /**
  * Represents a single stock listed on the simulated market.
@@ -25,7 +26,7 @@ public class Stock {
      * @param dailyChangePercent daily percentage change (can be negative)
      */
     public Stock(String symbol, String company, double currentPrice, double dailyChangePercent) {
-        this.symbol = validateText(symbol, "Stock symbol");
+        this.symbol = validateText(symbol, "Stock symbol").toUpperCase(Locale.ROOT);
         this.company = validateText(company, "Company name");
         this.currentPrice = validateAndRoundPrice(currentPrice);
         this.dailyChangePercent = validatePercentage(dailyChangePercent);
@@ -37,6 +38,10 @@ public class Stock {
 
     public String getCompany() {
         return company;
+    }
+
+    public BigDecimal getPriceDecimal() {
+        return currentPrice;
     }
 
     public double getCurrentPrice() {
@@ -97,7 +102,11 @@ public class Stock {
         if (value == null || value.isBlank()) {
             throw new IllegalArgumentException(fieldName + " cannot be null or blank.");
         }
-        return value.trim();
+        String trimmed = value.trim();
+        if (trimmed.indexOf('|') >= 0 || trimmed.indexOf('\n') >= 0 || trimmed.indexOf('\r') >= 0) {
+            throw new IllegalArgumentException(fieldName + " cannot contain '|', '\\n', or '\\r'.");
+        }
+        return trimmed;
     }
 
     private static BigDecimal validateAndRoundPrice(double price) {
@@ -112,8 +121,8 @@ public class Stock {
     }
 
     private static double validatePercentage(double changePercent) {
-        if (!Double.isFinite(changePercent)) {
-            throw new IllegalArgumentException("Daily change percent must be finite.");
+        if (!Double.isFinite(changePercent) || changePercent <= -100.0) {
+            throw new IllegalArgumentException("Daily change percent must be finite and greater than -100.0.");
         }
         return changePercent;
     }

@@ -1,8 +1,13 @@
 package com.tradeflow.service;
 
-import com.tradeflow.dto.*;
-import com.tradeflow.entity.*;
-import com.tradeflow.repository.*;
+import com.tradeflow.dto.AuthResponse;
+import com.tradeflow.dto.LoginRequest;
+import com.tradeflow.dto.RegisterRequest;
+import com.tradeflow.dto.TraderResponse;
+import com.tradeflow.entity.PaperAccount;
+import com.tradeflow.entity.Trader;
+import com.tradeflow.repository.PaperAccountRepository;
+import com.tradeflow.repository.TraderRepository;
 import com.tradeflow.security.TokenService;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -32,16 +37,15 @@ public class AuthService {
     }
 
     @Transactional
-    public TraderResponse register(RegisterRequest request) {
+    public void register(RegisterRequest request) {
         validatePasswordBytes(request.password());
         String email = normalizeEmail(request.email());
-        if (traders.existsByEmail(email)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Email already registered");
+        // Pay the same BCrypt cost even if another registration wins the unique email.
+        String hash = passwords.encode(request.password());
+        UUID id = UUID.randomUUID();
+        if (traders.insertIfAbsent(id, request.displayName().strip(), email, hash) == 1) {
+            accounts.saveAndFlush(new PaperAccount(id));
         }
-        Trader trader = traders.saveAndFlush(new Trader(request.displayName().strip(),
-                email, passwords.encode(request.password())));
-        PaperAccount account = accounts.saveAndFlush(new PaperAccount(trader.getId()));
-        return response(trader, account);
     }
 
     @Transactional(readOnly = true)
@@ -52,7 +56,9 @@ public class AuthService {
         Trader trader = traders.findByEmail(normalizeEmail(request.email())).orElse(null);
         String hash = trader == null ? dummyHash : trader.getPasswordHash();
         boolean matches = passwords.matches(request.password(), hash);
-        if (!matches || trader == null) { throw invalidCredentials(); }
+        if (!matches || trader == null) {
+            throw invalidCredentials();
+        }
         TraderResponse profile = response(trader, accountFor(trader.getId()));
         return new AuthResponse(tokens.issue(trader.getId()), "Bearer", TokenService.EXPIRY_SECONDS, profile);
     }

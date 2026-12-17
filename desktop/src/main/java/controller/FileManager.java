@@ -8,6 +8,7 @@ import model.User;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
@@ -17,6 +18,7 @@ import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 
@@ -28,14 +30,6 @@ import java.util.Objects;
  *   stocks.txt       -> SYMBOL|COMPANY|PRICE|CHANGE  (one per line)
  *   portfolio.txt    -> BALANCE on first line, then SYMBOL|QTY|AVG_PRICE
  *   transactions.txt -> TYPE|SYMBOL|QTY|PRICE|TOTAL|TIMESTAMP
- *
- * When running from a JAR, the data folder is created next to the JAR file
- * so file handling continues to work after packaging.
- *
- * <p>Individual file writes use temporary sibling files and atomic replacement
- * where supported by the filesystem. Cross-file saves in {@link #saveAll} are
- * not a multi-file atomic transaction; PostgreSQL transactions will replace this
- * legacy persistence mechanism during backend migration.
  */
 public class FileManager {
 
@@ -57,47 +51,67 @@ public class FileManager {
     }
 
     /**
-     * Resolves the writable data directory.
-     * JAR mode  -> &lt;jar-folder&gt;/data
-     * IDE mode  -> ./data (relative to working directory)
+     * Resolves the writable data directory without silently resetting existing data
+     * across single-JAR, root-directory, or multi-module launch modes.
      */
     private static Path resolveDataDirectory() {
+        Path cwdData = Paths.get(DATA_DIR).toAbsolutePath().normalize();
         try {
             URI location = FileManager.class.getProtectionDomain()
                     .getCodeSource()
                     .getLocation()
                     .toURI();
-            Path codePath = Paths.get(location);
+            Path codePath = Paths.get(location).toAbsolutePath().normalize();
             if (Files.isRegularFile(codePath)
-                    && codePath.getFileName().toString().toLowerCase().endsWith(".jar")) {
+                    && codePath.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".jar")) {
                 Path jarParent = codePath.getParent();
                 if (jarParent != null) {
-                    return jarParent.resolve(DATA_DIR);
+                    Path jarSiblingData = jarParent.resolve(DATA_DIR);
+                    if (hasExistingDataset(jarSiblingData)) {
+                        return jarSiblingData;
+                    }
+                    if (hasExistingDataset(cwdData)) {
+                        return cwdData;
+                    }
+                    Path repoRootData = jarParent.getParent() != null && jarParent.getParent().getParent() != null
+                            ? jarParent.getParent().getParent().resolve(DATA_DIR)
+                            : null;
+                    if (repoRootData != null && hasExistingDataset(repoRootData)) {
+                        return repoRootData;
+                    }
+                    return jarSiblingData;
                 }
             }
         } catch (Exception ignored) {
-            // Fall through to working-directory path
+            // Fall through to working-directory search
         }
-        return Paths.get(DATA_DIR).toAbsolutePath().normalize();
+        if (hasExistingDataset(cwdData)) {
+            return cwdData;
+        }
+        Path parentData = Paths.get("..", DATA_DIR).toAbsolutePath().normalize();
+        if (hasExistingDataset(parentData)) {
+            return parentData;
+        }
+        return cwdData;
     }
 
-    /** Returns the absolute path of the data directory (useful for diagnostics). */
+    private static boolean hasExistingDataset(Path dir) {
+        return dir != null && Files.isDirectory(dir) && (
+                Files.exists(dir.resolve(PORTFOLIO_FILE))
+                        || Files.exists(dir.resolve(STOCKS_FILE))
+                        || Files.exists(dir.resolve(TRANSACTIONS_FILE)));
+    }
+
     public Path getDataDirectory() {
         return dataDirectory;
     }
 
-    /**
-     * Ensures the data directory exists before any file operations.
-     */
     public void ensureDataDirectory() throws IOException {
         if (!Files.exists(dataDirectory)) {
             Files.createDirectories(dataDirectory);
         }
     }
 
-    /**
-     * Creates missing data files on first launch so persistence always works.
-     */
     public void ensureDataFiles(User user) throws IOException {
         ensureDataDirectory();
         if (!Files.exists(portfolioPath())) {
@@ -126,9 +140,6 @@ public class FileManager {
     // Stocks
     // -------------------------------------------------------------------------
 
-    /**
-     * Loads stocks from stocks.txt. Returns an empty list if the file is missing.
-     */
     public List<Stock> loadStocks() throws IOException {
         ensureDataDirectory();
         Path path = stocksPath();
@@ -158,32 +169,25 @@ public class FileManager {
         return stocks;
     }
 
-    /**
-     * Saves the current stock list to stocks.txt using a temporary sibling file
-     * and atomic replacement where supported.
-     */
     public void saveStocks(List<Stock> stocks) throws IOException {
         Objects.requireNonNull(stocks, "Stocks list cannot be null.");
-        writeAtomically(stocksPath(), writer -> {
-            for (Stock stock : stocks) {
-                if (stock == null) {
-                    throw new IllegalArgumentException("Stock entry cannot be null.");
-                }
-                writer.write(stock.toFileString());
-                writer.newLine();
+        writeAtomically(stocksPath(), writer -> writeStocksContent(writer, stocks));
+    }
+
+    private static void writeStocksContent(BufferedWriter writer, List<Stock> stocks) throws IOException {
+        for (Stock stock : stocks) {
+            if (stock == null) {
+                throw new IllegalArgumentException("Stock entry cannot be null.");
             }
-        });
+            writer.write(stock.toFileString());
+            writer.newLine();
+        }
     }
 
     // -------------------------------------------------------------------------
     // Portfolio & balance
     // -------------------------------------------------------------------------
 
-    /**
-     * Loads the user's cash balance and portfolio holdings from portfolio.txt.
-     * Validates all records before applying changes so malformed files cannot
-     * partially mutate user state or silently reset the balance.
-     */
     public void loadPortfolio(User user) throws IOException {
         Objects.requireNonNull(user, "User cannot be null.");
         ensureDataDirectory();
@@ -193,7 +197,7 @@ public class FileManager {
             return;
         }
 
-        double parsedBalance;
+        BigDecimal parsedBalance;
         Portfolio stagedPortfolio = new Portfolio();
 
         try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
@@ -202,11 +206,11 @@ public class FileManager {
                 throw new IOException("Invalid portfolio data in " + path + ": missing saved balance.");
             }
             try {
-                parsedBalance = Double.parseDouble(balanceLine.trim());
+                parsedBalance = new BigDecimal(balanceLine.trim());
             } catch (NumberFormatException e) {
                 throw new IOException("Invalid saved balance in " + path + ": '" + balanceLine.trim() + "'", e);
             }
-            if (!Double.isFinite(parsedBalance) || parsedBalance < 0.0) {
+            if (parsedBalance.compareTo(BigDecimal.ZERO) < 0) {
                 throw new IOException("Invalid saved balance in " + path + ": " + parsedBalance);
             }
 
@@ -223,13 +227,17 @@ public class FileManager {
                             + " at line " + lineNumber + ": '" + line + "'");
                 }
                 try {
-                    String symbol = parts[0].trim();
+                    String symbol = parts[0].trim().toUpperCase(Locale.ROOT);
+                    if (stagedPortfolio.getQuantity(symbol) > 0) {
+                        throw new IOException("Duplicate holding record in " + path
+                                + " at line " + lineNumber + ": " + symbol);
+                    }
                     int qty = Integer.parseInt(parts[1].trim());
                     if (qty <= 0) {
                         throw new IOException("Invalid holding quantity in " + path
                                 + " at line " + lineNumber + ": " + qty);
                     }
-                    double avgPrice = Double.parseDouble(parts[2].trim());
+                    BigDecimal avgPrice = new BigDecimal(parts[2].trim());
                     stagedPortfolio.setHolding(symbol, qty, avgPrice);
                 } catch (IllegalArgumentException e) {
                     throw new IOException("Invalid holding record in " + path
@@ -238,43 +246,38 @@ public class FileManager {
             }
         }
 
-        user.setBalance(parsedBalance);
+        user.setBalanceDecimal(parsedBalance);
         Portfolio portfolio = user.getPortfolio();
         portfolio.clear();
         for (Map.Entry<String, Integer> entry : stagedPortfolio.getHoldings().entrySet()) {
             String symbol = entry.getKey();
-            portfolio.setHolding(symbol, entry.getValue(), stagedPortfolio.getAveragePrice(symbol));
+            portfolio.setHolding(symbol, entry.getValue(), stagedPortfolio.getAveragePriceDecimal(symbol));
         }
     }
 
-    /**
-     * Saves the user's balance and portfolio holdings to portfolio.txt using a
-     * temporary sibling file and atomic replacement where supported.
-     */
     public void savePortfolio(User user) throws IOException {
         Objects.requireNonNull(user, "User cannot be null.");
-        writeAtomically(portfolioPath(), writer -> {
-            writer.write(String.valueOf(user.getBalance()));
-            writer.newLine();
+        writeAtomically(portfolioPath(), writer -> writePortfolioContent(writer, user));
+    }
 
-            Portfolio portfolio = user.getPortfolio();
-            for (Map.Entry<String, Integer> entry : portfolio.getHoldings().entrySet()) {
-                String symbol = entry.getKey();
-                int qty = entry.getValue();
-                double avg = portfolio.getAveragePrice(symbol);
-                writer.write(symbol + "|" + qty + "|" + avg);
-                writer.newLine();
-            }
-        });
+    private static void writePortfolioContent(BufferedWriter writer, User user) throws IOException {
+        writer.write(user.getBalanceDecimal().toPlainString());
+        writer.newLine();
+
+        Portfolio portfolio = user.getPortfolio();
+        for (Map.Entry<String, Integer> entry : portfolio.getHoldings().entrySet()) {
+            String symbol = entry.getKey();
+            int qty = entry.getValue();
+            BigDecimal avg = portfolio.getAveragePriceDecimal(symbol);
+            writer.write(symbol + "|" + qty + "|" + avg.toPlainString());
+            writer.newLine();
+        }
     }
 
     // -------------------------------------------------------------------------
     // Transactions
     // -------------------------------------------------------------------------
 
-    /**
-     * Loads transaction history from transactions.txt into the user object.
-     */
     public void loadTransactions(User user) throws IOException {
         Objects.requireNonNull(user, "User cannot be null.");
         ensureDataDirectory();
@@ -310,58 +313,99 @@ public class FileManager {
         }
     }
 
-    /**
-     * Saves the full transaction history to transactions.txt using a temporary
-     * sibling file and atomic replacement where supported.
-     */
     public void saveTransactions(User user) throws IOException {
         Objects.requireNonNull(user, "User cannot be null.");
-        writeAtomically(transactionsPath(), writer -> {
-            for (Transaction tx : user.getTransactions()) {
-                if (tx == null) {
-                    throw new IllegalArgumentException("Transaction entry cannot be null.");
-                }
-                writer.write(tx.toFileString());
-                writer.newLine();
+        writeAtomically(transactionsPath(), writer -> writeTransactionsContent(writer, user));
+    }
+
+    private static void writeTransactionsContent(BufferedWriter writer, User user) throws IOException {
+        for (Transaction tx : user.getTransactions()) {
+            if (tx == null) {
+                throw new IllegalArgumentException("Transaction entry cannot be null.");
             }
-        });
+            writer.write(tx.toFileString());
+            writer.newLine();
+        }
     }
 
     /**
-     * Saves stocks, portfolio, and transactions in one call.
-     *
-     * <p>Limitation: Although each file is individually written via a temporary
-     * sibling file and atomic replacement (when supported), saving across three
-     * separate files is not a multi-file atomic transaction. A failure midway
-     * through {@code saveAll} can leave earlier files updated while later files
-     * remain at their prior contents. PostgreSQL transactions will replace this
-     * legacy file-based persistence during backend migration.
+     * Stages all three files before replacement and rolls back replaced targets on failure
+     * so an interrupted save does not leave stocks, portfolio, and transactions inconsistent.
      */
     public void saveAll(StockMarket market, User user) throws IOException {
         Objects.requireNonNull(market, "StockMarket cannot be null.");
         Objects.requireNonNull(user, "User cannot be null.");
-        saveStocks(market.getStocks());
-        savePortfolio(user);
-        saveTransactions(user);
+        ensureDataDirectory();
+
+        Path[] targets = {stocksPath(), portfolioPath(), transactionsPath()};
+        Path[] staged = new Path[3];
+        byte[][] previous = new byte[3][];
+        boolean[] existed = new boolean[3];
+        int replacedCount = 0;
+
+        try {
+            staged[0] = stageTempFile(targets[0], writer -> writeStocksContent(writer, market.getStocks()));
+            staged[1] = stageTempFile(targets[1], writer -> writePortfolioContent(writer, user));
+            staged[2] = stageTempFile(targets[2], writer -> writeTransactionsContent(writer, user));
+
+            for (int i = 0; i < targets.length; i++) {
+                if (Files.exists(targets[i])) {
+                    existed[i] = true;
+                    previous[i] = Files.readAllBytes(targets[i]);
+                }
+            }
+
+            for (int i = 0; i < targets.length; i++) {
+                moveReplacingTarget(staged[i], targets[i]);
+                replacedCount++;
+            }
+        } catch (IOException | RuntimeException failure) {
+            for (int i = replacedCount - 1; i >= 0; i--) {
+                try {
+                    if (existed[i] && previous[i] != null) {
+                        Path restoreTmp = Files.createTempFile(dataDirectory,
+                                targets[i].getFileName().toString() + ".restore.", ".tmp");
+                        try {
+                            Files.write(restoreTmp, previous[i]);
+                            moveReplacingTarget(restoreTmp, targets[i]);
+                        } finally {
+                            deleteQuietly(restoreTmp);
+                        }
+                    } else {
+                        Files.deleteIfExists(targets[i]);
+                    }
+                } catch (IOException ignored) {
+                    // Best-effort rollback
+                }
+            }
+            if (failure instanceof IOException io) {
+                throw io;
+            }
+            throw new IOException("Failed to save simulator data: " + failure.getMessage(), failure);
+        } finally {
+            for (Path tmp : staged) {
+                if (tmp != null) {
+                    deleteQuietly(tmp);
+                }
+            }
+        }
     }
 
-    /**
-     * Loads all persisted data. Creates defaults and missing files on first launch.
-     */
     public void loadAll(StockMarket market, User user) throws IOException {
         Objects.requireNonNull(market, "StockMarket cannot be null.");
         Objects.requireNonNull(user, "User cannot be null.");
-        ensureDataFiles(user);
 
         List<Stock> stocks = loadStocks();
+        loadPortfolio(user);
+        loadTransactions(user);
+        ensureDataFiles(user);
+
         if (stocks.isEmpty()) {
             market.initializeDefaultStocks();
             saveStocks(market.getStocks());
         } else {
             market.setStocks(stocks);
         }
-        loadPortfolio(user);
-        loadTransactions(user);
     }
 
     @FunctionalInterface
@@ -369,7 +413,7 @@ public class FileManager {
         void write(BufferedWriter writer) throws IOException;
     }
 
-    private void writeAtomically(Path targetPath, WriterTask writerTask) throws IOException {
+    private Path stageTempFile(Path targetPath, WriterTask writerTask) throws IOException {
         ensureDataDirectory();
         Path parent = targetPath.getParent();
         if (parent == null) {
@@ -380,6 +424,16 @@ public class FileManager {
             try (BufferedWriter writer = Files.newBufferedWriter(tempFile, StandardCharsets.UTF_8)) {
                 writerTask.write(writer);
             }
+            return tempFile;
+        } catch (IOException | RuntimeException failure) {
+            deleteQuietly(tempFile);
+            throw failure;
+        }
+    }
+
+    private void writeAtomically(Path targetPath, WriterTask writerTask) throws IOException {
+        Path tempFile = stageTempFile(targetPath, writerTask);
+        try {
             moveReplacingTarget(tempFile, targetPath);
         } finally {
             deleteQuietly(tempFile);

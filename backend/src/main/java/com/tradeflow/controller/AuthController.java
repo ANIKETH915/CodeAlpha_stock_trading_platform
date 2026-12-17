@@ -1,12 +1,22 @@
 package com.tradeflow.controller;
 
-import com.tradeflow.dto.*;
+import com.tradeflow.dto.AuthResponse;
+import com.tradeflow.dto.LoginRequest;
+import com.tradeflow.dto.RegisterRequest;
+import com.tradeflow.dto.TraderResponse;
 import com.tradeflow.service.AuthService;
 import jakarta.validation.Valid;
-import org.springframework.http.*;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.Map;
 import java.util.UUID;
 
 @RestController
@@ -14,12 +24,16 @@ import java.util.UUID;
 public class AuthController {
     private final AuthService auth;
 
-    public AuthController(AuthService auth) { this.auth = auth; }
+    public AuthController(AuthService auth) {
+        this.auth = auth;
+    }
 
     @PostMapping("/register")
-    public ResponseEntity<TraderResponse> register(@Valid @RequestBody RegisterRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore())
-                .body(auth.register(request));
+    public ResponseEntity<Map<String, Boolean>> register(
+            @Valid @RequestBody RegisterRequest request) {
+        auth.register(request);
+        return ResponseEntity.accepted().cacheControl(CacheControl.noStore())
+                .body(Map.of("accepted", true));
     }
 
     @PostMapping("/login")

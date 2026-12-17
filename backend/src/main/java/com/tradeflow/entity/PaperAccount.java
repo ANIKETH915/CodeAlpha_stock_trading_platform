@@ -1,6 +1,10 @@
 package com.tradeflow.entity;
 
-import jakarta.persistence.*;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import java.math.BigDecimal;
 import java.util.UUID;
 
@@ -24,4 +28,16 @@ public class PaperAccount {
     }
 
     public BigDecimal getCashBalance() { return cashBalance; }
+
+    public void debit(BigDecimal amount) {
+        if (amount == null || amount.signum() <= 0 || cashBalance.compareTo(amount) < 0) {
+            throw new IllegalArgumentException("Invalid debit");
+        }
+        cashBalance = cashBalance.subtract(amount);
+    }
+
+    public void credit(BigDecimal amount) {
+        if (amount == null || amount.signum() <= 0) throw new IllegalArgumentException("Invalid credit");
+        cashBalance = cashBalance.add(amount);
+    }
 }

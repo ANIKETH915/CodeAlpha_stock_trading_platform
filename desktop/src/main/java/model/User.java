@@ -28,7 +28,10 @@ public class User {
      * @param name display name of the trader
      */
     public User(String name) {
-        this.name = name;
+        if (name == null || name.isBlank()) {
+            throw new IllegalArgumentException("Trader name cannot be null or blank.");
+        }
+        this.name = name.trim();
         this.balance = toMoney(INITIAL_BALANCE);
         this.portfolio = new Portfolio();
         this.transactions = new ArrayList<>();
@@ -36,6 +39,10 @@ public class User {
 
     public String getName() {
         return name;
+    }
+
+    public BigDecimal getBalanceDecimal() {
+        return balance;
     }
 
     public double getBalance() {
@@ -47,6 +54,13 @@ public class User {
             throw new IllegalArgumentException("Balance must be a non-negative finite value.");
         }
         this.balance = toMoney(balance);
+    }
+
+    public void setBalanceDecimal(BigDecimal balance) {
+        if (balance == null || balance.compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("Balance must be non-negative.");
+        }
+        this.balance = balance.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
     }
 
     public Portfolio getPortfolio() {
@@ -109,7 +123,7 @@ public class User {
                 unitPrice.doubleValue()
         );
 
-        portfolio.addShares(symbol, quantity, unitPrice.doubleValue());
+        portfolio.addSharesDecimal(symbol, quantity, unitPrice);
         this.balance = newBalance;
         transactions.add(transaction);
         return true;

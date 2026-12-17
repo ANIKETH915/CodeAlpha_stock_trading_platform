@@ -16,6 +16,7 @@ public class SplashScreen extends JWindow {
     private static final Color SUBTLE = new Color(148, 163, 184);
 
     private float opacityValue = 0f;
+    private final boolean translucencySupported;
     private final Runnable onFinished;
     private final JProgressBar progressBar;
     private final JLabel loadingLabel;
@@ -28,7 +29,26 @@ public class SplashScreen extends JWindow {
 
         setSize(420, 260);
         setLocationRelativeTo(null);
-        setShape(new RoundRectangle2D.Double(0, 0, 420, 260, 18, 18));
+
+        boolean shapeSupported = false;
+        boolean fadeSupported = false;
+        try {
+            GraphicsDevice gd = GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice();
+            shapeSupported = gd.isWindowTranslucencySupported(
+                    GraphicsDevice.WindowTranslucency.PERPIXEL_TRANSPARENT);
+            fadeSupported = gd.isWindowTranslucencySupported(
+                    GraphicsDevice.WindowTranslucency.TRANSLUCENT);
+        } catch (RuntimeException ignored) {
+            // Fall back to opaque rectangular window on unsupported environments.
+        }
+
+        if (shapeSupported) {
+            try {
+                setShape(new RoundRectangle2D.Double(0, 0, 420, 260, 18, 18));
+            } catch (UnsupportedOperationException ignored) {
+                // Safe opaque fallback
+            }
+        }
 
         JPanel root = new JPanel(new GridBagLayout());
         root.setBackground(BG);
@@ -105,7 +125,19 @@ public class SplashScreen extends JWindow {
         root.add(loadingLabel, gbc);
 
         setContentPane(root);
-        setOpacity(0f);
+        this.translucencySupported = fadeSupported && applyOpacity(0f);
+        if (!this.translucencySupported) {
+            this.opacityValue = 1f;
+        }
+    }
+
+    private boolean applyOpacity(float opacity) {
+        try {
+            setOpacity(opacity);
+            return true;
+        } catch (UnsupportedOperationException | SecurityException ignored) {
+            return false;
+        }
     }
 
     /**
@@ -114,18 +146,20 @@ public class SplashScreen extends JWindow {
     public void showSplash() {
         setVisible(true);
 
-        Timer fadeTimer = new Timer(40, null);
-        fadeTimer.addActionListener(e -> {
-            opacityValue += 0.08f;
-            if (opacityValue >= 1f) {
-                opacityValue = 1f;
-                setOpacity(1f);
-                fadeTimer.stop();
-            } else {
-                setOpacity(opacityValue);
-            }
-        });
-        fadeTimer.start();
+        Timer fadeTimer = translucencySupported ? new Timer(40, null) : null;
+        if (fadeTimer != null) {
+            fadeTimer.addActionListener(e -> {
+                opacityValue += 0.08f;
+                if (opacityValue >= 1f) {
+                    opacityValue = 1f;
+                    applyOpacity(1f);
+                    fadeTimer.stop();
+                } else {
+                    applyOpacity(opacityValue);
+                }
+            });
+            fadeTimer.start();
+        }
 
         final int[] step = {0};
         final String[] dots = {"", ".", "..", "..."};
@@ -139,7 +173,9 @@ public class SplashScreen extends JWindow {
 
             if (step[0] >= 40) {
                 loadTimer.stop();
-                fadeTimer.stop();
+                if (fadeTimer != null) {
+                    fadeTimer.stop();
+                }
                 setVisible(false);
                 dispose();
                 if (onFinished != null) {
